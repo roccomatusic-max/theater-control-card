@@ -1,0 +1,18 @@
+{
+  "name": "theater-control-card",
+  "version": "1.4.0",
+  "description": "Home theater control screens for Home Assistant: theater, lighting, basement audio and settings.",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/index.js --bundle --minify --format=iife --target=es2020 --loader:.woff2=dataurl --outfile=dist/theater-control-card.js --log-level=warning",
+    "preview": "npm run build && node scripts/preview.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.0.0",
+    "@fontsource-variable/bodoni-moda": "^5.0.0",
+    "lit": "^3.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

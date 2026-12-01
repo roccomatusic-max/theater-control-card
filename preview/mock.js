@@ -1,0 +1,185 @@
+(function () {
+  const POSTER = '/*POSTER*/';
+  const ART = '/*ART*/';
+  const now = () => new Date().toISOString();
+  const CEIL = ['l', 'c', 'r'].flatMap((p) => [1, 2, 3, 4].map((n) => `light.theater_ceiling_${p}${n}`));
+  const S = {
+    'media_player.theater_projector': { state: 'on', attributes: {} },
+    'media_player.theater_receiver': { state: 'on', attributes: { volume_level: 0.45, is_volume_muted: false, source: 'Apple TV', sound_mode: 'MOVIE', sound_mode_raw: 'DOLBY ATMOS', source_list: ['Apple TV', 'Game'] } },
+    'media_player.theater_apple_tv': { state: 'playing', attributes: { media_title: 'Captain America: Civil War', app_name: 'Apple TV', media_duration: 8820, media_position: 2532, media_position_updated_at: now(), entity_picture: POSTER } },
+    'remote.theater_apple_tv': { state: 'on', attributes: {} },
+    'input_select.theater_mode': { state: 'Movie Night', attributes: {} },
+    'input_boolean.theater_follow_movie': { state: 'on', attributes: {} },
+    'input_number.theater_follow_play': { state: '15', attributes: {} },
+    'input_number.theater_follow_pause': { state: '45', attributes: {} },
+    'input_number.theater_follow_fade': { state: '3', attributes: {} },
+    'light.theater_ceiling': { state: 'off', attributes: {} },
+    'light.theater_sconces': { state: 'on', attributes: { brightness: 38, color_mode: 'color_temp', color_temp_kelvin: 2700, rgb_color: [255, 217, 168] } },
+    'light.theater_entry_sconces': { state: 'on', attributes: { brightness: 26, color_mode: 'color_temp', color_temp_kelvin: 2700, rgb_color: [255, 217, 168] } },
+    'script.theater_movie_night': { state: 'off', attributes: {} },
+    'script.theater_gaming': { state: 'off', attributes: {} },
+    'script.theater_intermission': { state: 'off', attributes: {} },
+    'script.theater_all_off': { state: 'off', attributes: {} },
+    'script.basement_music_everywhere': { state: 'off', attributes: {} },
+    'script.basement_game_day': { state: 'off', attributes: {} },
+    'media_player.basement_music': { state: 'playing', attributes: { media_title: 'Evening Mix', media_artist: 'Demo playlist', entity_picture: ART } },
+    'media_player.lync_kitchen': { state: 'on', attributes: { volume_level: 0.38, is_volume_muted: false, source: 'Music' } },
+    'media_player.lync_dining': { state: 'on', attributes: { volume_level: 0.3, is_volume_muted: false, source: 'Frame TV' } },
+    'media_player.lync_gym': { state: 'off', attributes: { volume_level: 0.25, is_volume_muted: false, source: 'Music' } },
+    'media_player.lync_patio': { state: 'on', attributes: { volume_level: 0.42, is_volume_muted: false, source: 'Music' } },
+    'media_player.frame_tv': { state: 'on', attributes: { media_title: 'The Weekend Table', app_name: 'Apple TV' } },
+    'media_player.gym_tv': { state: 'off', attributes: {} },
+    'media_player.outdoor_tv': { state: 'on', attributes: { source: 'cable' } },
+  };
+  CEIL.forEach((id, i) => (S[id] = { state: 'off', attributes: { friendly_name: `Theater ceiling ${i + 1}`, color_mode: 'color_temp', color_temp_kelvin: 2700, rgb_color: [255, 217, 168] } }));
+  const NAMES = {
+    'media_player.theater_projector': 'Epson LS12000', 'media_player.theater_receiver': 'Denon AVR-X3900H', 'media_player.theater_apple_tv': 'Theater Apple TV', 'remote.theater_apple_tv': 'Theater Apple TV remote',
+    'media_player.basement_music': 'Sonos Port', 'media_player.lync_kitchen': 'Lync zone 1', 'media_player.lync_dining': 'Lync zone 2', 'media_player.lync_gym': 'Lync zone 3', 'media_player.lync_patio': 'Lync zone 4',
+    'media_player.frame_tv': 'Frame TV', 'media_player.gym_tv': 'Gym TV', 'media_player.outdoor_tv': 'Outdoor TV', 'light.theater_sconces': 'Wall sconces (Hue zone)', 'light.theater_entry_sconces': 'Entry sconces (Hue zone)', 'light.theater_ceiling': 'Theater ceiling (group)',
+  };
+  Object.entries(NAMES).forEach(([id, n]) => (S[id].attributes.friendly_name = n));
+  const EXTRA = { 'light.hue_sconce_1': ['Theater sconce 1', 'hue'], 'light.hue_sconce_2': ['Theater sconce 2', 'hue'], 'light.hue_sconce_3': ['Theater sconce 3', 'hue'], 'light.hue_sconce_4': ['Theater sconce 4', 'hue'], 'light.hue_sconce_5': ['Theater sconce 5', 'hue'],
+    'light.kitchen_pendants': ['Kitchen pendants', 'other'], 'light.bar_shelf': ['Bar shelf', 'other'], 'light.gym_overhead': ['Gym overhead', 'other'], 'light.hallway': ['Basement hallway', 'wiz'], 'light.stairs': ['Basement stairs', 'wiz'],
+    'media_player.lync_zone_5': ['Lync zone 5', 'other'], 'media_player.lync_zone_6': ['Lync zone 6', 'other'] };
+  Object.entries(EXTRA).forEach(([id, [n]]) => (S[id] = id.startsWith('light') ? { state: 'off', attributes: { friendly_name: n, color_mode: 'color_temp', color_temp_kelvin: 2700, rgb_color: [255, 217, 168] } } : { state: 'off', attributes: { friendly_name: n, volume_level: 0.3, is_volume_muted: false, source: 'Music' } }));
+  S['sun.sun'] = { state: 'below_horizon', attributes: {} };
+  S['input_text.theater_scene'] = { state: 'Movie Night', attributes: {} };
+  S['script.theater_scene'] = { state: 'off', attributes: {} };
+  S['media_player.theater_receiver'].attributes.source_list = ['Apple TV', 'Game', 'Media Player', 'Phono'];
+  /* The preview starts like a fresh install: no theater.yaml. Add ?legacy to the address to start with it. */
+  const LEGACY = location.search.includes('legacy');
+  if (!LEGACY) ['script.theater_movie_night', 'script.theater_gaming', 'script.theater_intermission', 'script.theater_all_off', 'script.theater_scene', 'input_select.theater_mode', 'input_boolean.theater_follow_movie', 'input_number.theater_follow_play', 'input_number.theater_follow_pause', 'input_number.theater_follow_fade', 'input_text.theater_scene'].forEach((id) => delete S[id]);
+  let CFG = {};
+  try { CFG = JSON.parse(localStorage.getItem('tcc-preview-cfg')) || {}; } catch (e) {}
+  const AUTO = 'automation.theater_control_lights_follow_the_movie';
+  const applyCfg = () => Object.keys(CFG).forEach((path) => {
+    const m = path.match(/^config\/(script|automation)\/config\/(.+)$/);
+    if (!m) return;
+    if (m[1] === 'script') S['script.' + m[2]] = S['script.' + m[2]] || { state: 'off', attributes: { friendly_name: CFG[path].alias } };
+    else S[AUTO] = { state: S[AUTO] ? S[AUTO].state : 'on', attributes: { id: m[2], friendly_name: CFG[path].alias } };
+  });
+  applyCfg();
+  if (CFG.__text) S['input_text.theater_scene'] = { state: 'Movie Night', attributes: { friendly_name: 'Theater scene' } };
+  const saveCfg = () => { try { localStorage.setItem('tcc-preview-cfg', JSON.stringify(CFG)); } catch (e) {} };
+  const callApi = (method, path, body) => {
+    if (!/^config\/(script|automation)\/config\//.test(path)) return Promise.reject({ message: 'Not found' });
+    if (method === 'GET') return CFG[path] ? Promise.resolve(JSON.parse(JSON.stringify(CFG[path]))) : Promise.reject({ message: 'Resource not found' });
+    CFG[path] = JSON.parse(JSON.stringify(body));
+    saveCfg(); applyCfg(); setTimeout(push, 60);
+    return Promise.resolve({ result: 'ok' });
+  };
+  const runSeq = (seq) => (seq || []).forEach((a) => { const ids = [].concat(a.target.entity_id); ids.forEach((id) => S[id] && light(id, a.action === 'light.turn_off' ? 0 : a.data.brightness_pct)); });
+  const ENT = {};
+  Object.keys(S).forEach((id) => (ENT[id] = { platform: CEIL.includes(id) ? 'wiz' : EXTRA[id] ? EXTRA[id][1] : id.includes('sconce') ? 'hue' : 'other' }));
+  const cards = [...document.querySelectorAll('[data-card]')];
+  let userData = {};
+  try { userData = JSON.parse(localStorage.getItem('tcc-preview-data')) || {}; } catch (e) {}
+  const callWS = (m) => {
+    if (m.type === 'frontend/get_user_data') return Promise.resolve({ value: userData });
+    if (m.type === 'input_text/create') { S['input_text.theater_scene'] = { state: '', attributes: { friendly_name: m.name } }; CFG.__text = true; saveCfg(); setTimeout(push, 60); return Promise.resolve({ id: 'theater_scene' }); }
+    if (m.type === 'frontend/set_user_data') { userData = m.value; try { localStorage.setItem('tcc-preview-data', JSON.stringify(userData)); } catch (e) {} return Promise.resolve(); }
+    return Promise.reject(new Error('unknown'));
+  };
+  const hslRgb = (h, s) => {
+    s /= 100; const l = 1 - s / 2; const a = s * Math.min(l, 1 - l);
+    const f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    return [f(0), f(8), f(4)];
+  };
+  const kRgb = (k) => (k <= 2300 ? [255, 184, 102] : k <= 3000 ? [255, 217, 168] : k <= 4200 ? [255, 240, 220] : [223, 233, 255]);
+  const set = (id, state, attrs) => { S[id] = { state: state ?? S[id].state, attributes: { ...S[id].attributes, ...(attrs || {}) } }; };
+  const syncCeiling = () => {
+    const avg = CEIL.reduce((a, id) => a + (S[id].state === 'on' ? S[id].attributes.brightness || 255 : 0), 0) / CEIL.length;
+    S['light.theater_ceiling'] = avg > 0 ? { state: 'on', attributes: { brightness: Math.round(avg) } } : { state: 'off', attributes: {} };
+  };
+  const push = () => { syncCeiling(); const hass = { states: S, entities: ENT, user: { is_admin: true }, callService, callWS, callApi, hassUrl: (p) => p }; cards.forEach((c) => (c.hass = hass)); };
+  const light1 = (id, pct, data) => {
+    const extra = {};
+    if (data && data.hs_color) Object.assign(extra, { color_mode: 'hs', hs_color: data.hs_color, rgb_color: hslRgb(data.hs_color[0], data.hs_color[1]), color_temp_kelvin: null });
+    if (data && data.color_temp_kelvin) Object.assign(extra, { color_mode: 'color_temp', color_temp_kelvin: data.color_temp_kelvin, hs_color: null, rgb_color: kRgb(data.color_temp_kelvin) });
+    if (pct > 0) set(id, 'on', { brightness: Math.round((pct / 100) * 255), ...extra });
+    else S[id] = { state: 'off', attributes: { ...S[id].attributes, brightness: undefined } };
+    if (data && data.brightness != null && pct > 0) S[id].attributes.brightness = data.brightness;
+  };
+  const light = (id, pct, data) => (id === 'light.theater_ceiling' ? CEIL.forEach((i) => light1(i, pct, data)) : light1(id, pct, data));
+  const lights = (c, s, e) => { light('light.theater_ceiling', c); light('light.theater_sconces', s); light('light.theater_entry_sconces', e); };
+  const ATV = 'media_player.theater_apple_tv';
+  const pos = () => { const a = S[ATV].attributes; let p = a.media_position || 0; if (S[ATV].state === 'playing') p += (Date.now() - new Date(a.media_position_updated_at).getTime()) / 1000; return p; };
+  const num = (id) => Number(S[id].state);
+  const play = (on) => {
+    if (!['playing', 'paused'].includes(S[ATV].state)) return;
+    set(ATV, on ? 'playing' : 'paused', { media_position: pos(), media_position_updated_at: now() });
+    if (S[AUTO] && S[AUTO].state === 'on' && S['media_player.theater_receiver'].state === 'on') {
+      const ch = CFG['config/automation/config/theater_control_follow'].actions[0].choose;
+      runSeq(ch[on ? 0 : 1].sequence);
+    } else if (S['input_boolean.theater_follow_movie'] && S['input_boolean.theater_follow_movie'].state === 'on' && S['media_player.theater_receiver'].state === 'on') {
+      on ? lights(0, num('input_number.theater_follow_play'), 10) : lights(20, num('input_number.theater_follow_pause'), num('input_number.theater_follow_pause'));
+    }
+  };
+  const film = () => set(ATV, 'playing', { media_title: 'Captain America: Civil War', app_name: 'Apple TV', media_duration: 8820, media_position: 2532, media_position_updated_at: now(), entity_picture: POSTER });
+  const zones = ['kitchen', 'dining', 'gym', 'patio'].map((z) => `media_player.lync_${z}`);
+  const scenes = {
+    'script.theater_movie_night': () => { set('media_player.theater_projector', 'on'); set('media_player.theater_receiver', 'on', { source: 'Apple TV', sound_mode: 'MOVIE', sound_mode_raw: 'DOLBY ATMOS', volume_level: S['media_player.theater_receiver'].attributes.volume_level ?? 0.45 }); lights(0, 15, 10); film(); set('input_select.theater_mode', 'Movie Night'); },
+    'script.theater_gaming': () => { set('media_player.theater_projector', 'on'); set('media_player.theater_receiver', 'on', { source: 'Game', sound_mode: 'STEREO', sound_mode_raw: 'STEREO' }); lights(0, 30, 20); set(ATV, 'idle', { media_title: undefined, entity_picture: undefined }); set('input_select.theater_mode', 'Gaming'); },
+    'script.theater_intermission': () => { play(false); lights(40, 60, 60); set('input_select.theater_mode', 'Intermission'); },
+    'script.theater_all_off': () => { set('media_player.theater_projector', 'off'); set('media_player.theater_receiver', 'off', { is_volume_muted: false }); set(ATV, 'standby', { media_title: undefined, entity_picture: undefined }); lights(70, 50, 50); set('input_select.theater_mode', 'Off'); },
+    'script.basement_music_everywhere': () => zones.forEach((z) => set(z, 'on', { source: 'Music' })),
+    'script.basement_game_day': () => { zones.forEach((z) => set(z, 'on', { source: z.includes('kitchen') ? 'Theater' : S[z].attributes.source })); ['frame_tv', 'gym_tv', 'outdoor_tv'].forEach((t) => set(`media_player.${t}`, 'on', { source: 'cable', media_title: undefined, app_name: undefined })); set('media_player.lync_dining', 'on', { source: 'Frame TV' }); set('media_player.lync_gym', 'on', { source: 'Gym TV' }); set('media_player.lync_patio', 'on', { source: 'Outdoor TV' }); },
+  };
+  function callService(domain, service, data) {
+    const ids = [].concat((data && data.entity_id) || []);
+    ids.forEach((id) => {
+      if (!S[id]) return;
+      if (domain === 'light') {
+        const cur = S[id].state === 'on';
+        const curPct = cur ? Math.round(((S[id].attributes.brightness || 255) / 255) * 100) : 0;
+        if (service === 'turn_off' || (service === 'toggle' && cur)) light(id, 0);
+        else light(id, data.brightness_pct ?? (data.brightness != null ? Math.round(data.brightness / 2.55) : cur ? curPct : 60), data);
+      } else if (domain === 'input_boolean') set(id, S[id].state === 'on' ? 'off' : 'on');
+      else if (domain === 'input_number') set(id, String(data.value));
+      else if (domain === 'automation') set(id, S[id].state === 'on' ? 'off' : 'on');
+      else if (domain === 'script' && (id === 'script.theater_scene' || id === 'script.theater_control_scene')) {
+        const v = data.variables || {};
+        set(id, 'on');
+        setTimeout(() => {
+          ['projector', 'receiver'].forEach((k) => { const e = v[k + '_id']; if (!S[e]) return; if (v[k] === 'on') set(e, 'on', k === 'receiver' ? { volume_level: S[e].attributes.volume_level ?? 0.45, source: v.source || S[e].attributes.source || 'Apple TV', sound_mode_raw: v.source === 'Game' ? 'STEREO' : 'DOLBY ATMOS' } : {}); if (v[k] === 'off') set(e, 'off', { is_volume_muted: false }); });
+          if (v.receiver !== 'off' && v.source && S[v.receiver_id]) set(v.receiver_id, null, { source: v.source });
+          if (v.player === 'pause') play(false);
+          if (v.projector === 'off') set(ATV, 'standby', { media_title: undefined, entity_picture: undefined });
+          else if (v.projector === 'on' && v.source === 'Apple TV') film();
+          else if (v.projector === 'on') set(ATV, 'idle', { media_title: undefined, entity_picture: undefined });
+          (v.lights || []).forEach((l) => [].concat(l.entity_id).forEach((e) => S[e] && light(e, l.brightness_pct, l.kelvin ? { color_temp_kelvin: l.kelvin } : l.hs ? { hs_color: l.hs } : undefined)));
+          if (S['input_text.theater_scene']) set('input_text.theater_scene', v.scene_name || '');
+          set(id, 'off');
+          push();
+        }, 1900);
+      }
+      else if (domain === 'script') { set(id, 'on'); setTimeout(() => { scenes[id] && scenes[id](); set(id, 'off'); push(); }, 1900); }
+      else if (domain === 'remote') { const d = { skip_forward: 10, skip_backward: -10 }[data.command]; if (d) set(ATV, null, { media_position: Math.max(0, pos() + d), media_position_updated_at: now() }); }
+      else if (domain === 'media_player') {
+        const a = S[id].attributes;
+        if (service === 'volume_set') set(id, null, { volume_level: data.volume_level });
+        if (service === 'volume_up') set(id, null, { volume_level: Math.min(0.98, (a.volume_level || 0) + 0.005) });
+        if (service === 'volume_down') set(id, null, { volume_level: Math.max(0, (a.volume_level || 0) - 0.005) });
+        if (service === 'volume_mute') set(id, null, { is_volume_muted: data.is_volume_muted });
+        if (service === 'select_source') set(id, null, { source: data.source });
+        if (service === 'turn_on') set(id, 'on', id.includes('receiver') ? { volume_level: a.volume_level ?? 0.45, source: a.source || 'Apple TV' } : {});
+        if (service === 'turn_off') set(id, 'off', { is_volume_muted: false });
+        if (service === 'media_pause') set(id, 'paused');
+        if (service === 'media_play_pause') { if (id === ATV) play(S[id].state !== 'playing'); else set(id, S[id].state === 'playing' ? 'paused' : 'playing'); }
+        if (service === 'media_seek') set(id, null, { media_position: data.seek_position, media_position_updated_at: now() });
+      }
+    });
+    push();
+    return Promise.resolve();
+  }
+  window.__mock = { S, set, light, lights, push, scenes, play, CEIL };
+  cards.forEach((c) => c.setConfig(c.dataset.card === 'home' ? { dark_room_delay: 20 } : {}));
+  light1('light.theater_sconces', 15); light1('light.theater_entry_sconces', 10);
+  push();
+  const tabs = [...document.querySelectorAll('[data-tab]')];
+  const show = (name) => { cards.forEach((c) => (c.style.display = c.dataset.card === name ? '' : 'none')); tabs.forEach((t) => t.classList.toggle('on', t.dataset.tab === name)); window.scrollTo(0, 0); };
+  tabs.forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
+  window.__show = show;
+  const start = (location.hash || '').slice(1);
+  show(/^(lighting|basement|settings)$/.test(start) ? start : 'home');
+})();

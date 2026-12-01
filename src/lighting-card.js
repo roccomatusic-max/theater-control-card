@@ -1,0 +1,714 @@
+import { html, svg, nothing } from 'lit';
+import { TcBase } from './base.js';
+import { icons } from './icons.js';
+import { styles } from './styles.js';
+import { extra } from './extra.js';
+import './slider.js';
+import { settingsOf } from './settings-model.js';
+import { AUTO_ID, buildAutomation, followEntity, isAdmin } from './parts.js';
+
+const COLS = ['left', 'center', 'right'];
+const COL_NAME = { all: 'All', left: 'Left', center: 'Center', right: 'Right' };
+
+const col = (p) => [1, 2, 3, 4].map((n) => `light.theater_ceiling_${p}${n}`);
+const DEFAULTS = {
+  title: 'Theater',
+  entities: {
+    player: 'media_player.theater_apple_tv',
+    projector: 'media_player.theater_projector',
+    follow: 'input_boolean.theater_follow_movie',
+    play_level: 'input_number.theater_follow_play',
+    pause_level: 'input_number.theater_follow_pause',
+    fade: 'input_number.theater_follow_fade',
+  },
+  ceiling: { left: col('l'), center: col('c'), right: col('r') },
+  sconces: { wall: 'light.theater_sconces', entry: 'light.theater_entry_sconces' },
+  room: { sconces_left: 3, sconces_right: 2 },
+  screen_side: 1,
+  colors: [
+    { name: 'Warm white', color: { k: 2700 } },
+    { name: 'Candle', color: { k: 2200 } },
+    { name: 'Amber', color: { hs: [30, 92] } },
+    { name: 'Velvet red', color: { hs: [350, 85] } },
+    { name: 'Night blue', color: { hs: [228, 78] } },
+  ],
+  looks: [
+    { id: 'bright', name: 'Bright', detail: 'Everything at full', levels: { left: 100, center: 100, right: 100, wall: 100, entry: 100 }, color: { k: 2700 } },
+    { id: 'dim', name: 'Dim', detail: 'Soft, for talking', levels: { left: 30, center: 30, right: 30, wall: 40, entry: 40 }, color: { k: 2700 } },
+    { id: 'movie', name: 'Movie', detail: 'Sconces low, ceiling off', levels: { left: 0, center: 0, right: 0, wall: 15, entry: 10 }, color: { k: 2700 } },
+    { id: 'intermission', name: 'Intermission', detail: 'Halfway up', levels: { left: 40, center: 40, right: 40, wall: 60, entry: 60 }, color: { k: 2700 } },
+    { id: 'cleanup', name: 'Clean-up', detail: 'Full, cool white', levels: { left: 100, center: 100, right: 100, wall: 100, entry: 100 }, color: { k: 5000 } },
+    { id: 'off', name: 'Off', detail: 'All lights out', levels: { left: 0, center: 0, right: 0, wall: 0, entry: 0 } },
+  ],
+};
+
+const arr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+const colorArgs = (c) => (!c ? {} : c.k ? { color_temp_kelvin: c.k } : { hs_color: c.hs });
+const colorCss = (c) => {
+  if (!c) return '#ffb866';
+  if (c.k) return c.k <= 2300 ? '#ffb866' : c.k <= 3000 ? '#ffd9a8' : c.k <= 4200 ? '#fff0dc' : '#dfe9ff';
+  return `hsl(${c.hs[0]} 100% ${100 - c.hs[1] / 2}%)`;
+};
+const rgbToHs = (r, g, b) => {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+  }
+  return [Math.round(h), Math.round(max ? (d / max) * 100 : 0)];
+};
+
+class TheaterLightingCard extends TcBase {
+  static properties = {
+    ...TcBase.properties,
+    _col: { state: true },
+    _target: { state: true },
+    _sheet: { state: true },
+    _swatch: { state: true },
+    _pick: { state: true },
+  };
+  static styles = [styles, extra];
+  static getStubConfig() {
+    return {};
+  }
+
+  constructor() {
+    super();
+    this._config = DEFAULTS;
+    this._col = 'all';
+    this._target = 'both';
+    this._sheet = null;
+    this._swatch = null;
+    this._pick = { hs: [170, 75] };
+    this.setConfig({});
+  }
+
+  setConfig(config) {
+    const c = config || {};
+    this._config = {
+      ...DEFAULTS,
+      ...c,
+      entities: { ...DEFAULTS.entities, ...(c.entities || {}) },
+      ceiling: { ...DEFAULTS.ceiling, ...(c.ceiling || {}) },
+      sconces: { ...DEFAULTS.sconces, ...(c.sconces || {}) },
+      room: { ...DEFAULTS.room, ...(c.room || {}) },
+    };
+    const k = this._config;
+    this._ids = {
+      left: arr(k.ceiling.left),
+      center: arr(k.ceiling.center),
+      right: arr(k.ceiling.right),
+      wall: arr(k.sconces.wall),
+      entry: arr(k.sconces.entry),
+    };
+    this._baseIds = this._ids;
+    try {
+      const i = this._ids;
+      localStorage.setItem('tcc:base:lighting', JSON.stringify({ columns: { left: i.left, center: i.center, right: i.right }, wall: i.wall, entry: i.entry, screenSide: Number(k.screen_side) || 1 }));
+    } catch (_) {}
+    this._rewatch();
+  }
+  _rewatch() {
+    const k = this._config;
+    const custom = (this._custom || []).flatMap((g) => g.ids);
+    this._auto = this._hass ? followEntity(this._hass) : undefined;
+    const e = k.entities;
+    const ents = this._auto ? [e.player, e.projector, this._auto] : Object.values(e);
+    this._watched = [...ents, ...Object.values(this._ids).flat(), ...custom, 'sun.sun'].filter(Boolean);
+    this._sig = [];
+  }
+  /* Saved settings win over the dashboard file. */
+  _settingsChanged(st) {
+    const L = st.saved.lighting || {};
+    this._ids = {
+      left: L.columns ? st.lighting.columns.left : this._baseIds.left,
+      center: L.columns ? st.lighting.columns.center : this._baseIds.center,
+      right: L.columns ? st.lighting.columns.right : this._baseIds.right,
+      wall: L.wall ? st.lighting.wall : this._baseIds.wall,
+      entry: L.entry ? st.lighting.entry : this._baseIds.entry,
+    };
+    this._custom = st.lighting.custom || [];
+    this._rewatch();
+  }
+
+  /* ---------- light helpers ---------- */
+  _one(id) {
+    const s = this._st(id);
+    if (!s || s.state !== 'on') return 0;
+    const b = s.attributes.brightness;
+    return b == null ? 100 : Math.max(1, Math.round((b / 255) * 100));
+  }
+  _pct(ids) {
+    const live = ids.filter((id) => this._st(id));
+    const avg = live.length ? Math.round(live.reduce((a, id) => a + this._one(id), 0) / live.length) : 0;
+    return this._optGet(ids.join(), avg);
+  }
+  _ok(ids) {
+    return ids.some((id) => this._up(this._st(id)));
+  }
+  _ceilingIds(which = this._col) {
+    return which === 'all' ? [...this._ids.left, ...this._ids.center, ...this._ids.right] : this._ids[which];
+  }
+  _allIds() {
+    return Object.values(this._ids).flat();
+  }
+  _set(ids, pct, extraArgs = {}) {
+    if (!ids.length) return;
+    if (pct <= 0) this._call('light', 'turn_off', { entity_id: ids, ...(extraArgs.transition ? { transition: extraArgs.transition } : {}) });
+    else this._call('light', 'turn_on', { entity_id: ids, brightness_pct: pct, ...extraArgs });
+  }
+  _slide(ids, pct, final) {
+    const key = ids.join();
+    this._optSet(key, pct);
+    const allKey = this._ceilingIds('all').join();
+    if (key === allKey) COLS.forEach((c) => this._optSet(this._ids[c].join(), pct));
+    else this._opt.delete(allKey);
+    if (final) {
+      this._flush(key);
+      this._set(ids, pct);
+      this._check(ids, pct > 0, 'Those lights');
+    } else this._throttle(key, () => this._set(ids, pct));
+  }
+  _toggle(ids, label) {
+    this._haptic();
+    const on = this._pct(ids) > 0;
+    this._opt.delete(ids.join());
+    this._call('light', on ? 'turn_off' : 'turn_on', { entity_id: ids });
+    this._check(ids, !on, label, () => this._toggle(ids, label));
+  }
+  _check(ids, wantOn, label, retry) {
+    const id = ids.find((i) => this._st(i));
+    if (id) this._expect(id, (s) => (s.state === 'on') === wantOn, label, retry);
+  }
+  _colorOf(id) {
+    const s = this._st(id);
+    if (!s || s.state !== 'on') return null;
+    const a = s.attributes;
+    if (a.color_mode === 'color_temp' && a.color_temp_kelvin) return { k: a.color_temp_kelvin };
+    if (a.hs_color) return { hs: [Math.round(a.hs_color[0]), Math.round(a.hs_color[1])] };
+    return null;
+  }
+  _cssOf(id) {
+    const s = this._st(id);
+    const rgb = s && s.state === 'on' && s.attributes.rgb_color;
+    return rgb ? `rgb(${rgb.join(',')})` : colorCss(this._colorOf(id));
+  }
+
+  /* ---------- looks ---------- */
+  _looks() {
+    return Array.isArray(this._data.looks) ? this._data.looks : this._config.looks;
+  }
+  _applyLook(l) {
+    this._haptic('medium');
+    const args = { transition: 1, ...colorArgs(l.color) };
+    Object.entries(this._ids).forEach(([g, ids]) => {
+      const v = l.levels?.[g];
+      if (v == null || !ids.length) return;
+      this._optSet(ids.join(), v);
+      this._set(ids, v, v > 0 ? args : { transition: 1 });
+    });
+    this._optSet(this._ceilingIds('all').join(), Math.round((l.levels.left + l.levels.center + l.levels.right) / 3));
+    const probe = Object.entries(this._ids).find(([g, ids]) => ids.length && l.levels?.[g] != null);
+    if (probe) this._check(probe[1], l.levels[probe[0]] > 0, `${l.name}`, () => this._applyLook(l));
+  }
+  _capture() {
+    const levels = {};
+    Object.entries(this._ids).forEach(([g, ids]) => (levels[g] = this._pct(ids)));
+    const lit = this._allIds().find((id) => this._colorOf(id));
+    return { levels, color: lit ? this._colorOf(lit) : undefined };
+  }
+  _describe(levels) {
+    const ceil = Math.round((levels.left + levels.center + levels.right) / 3);
+    const sc = Math.round((levels.wall + levels.entry) / 2);
+    if (!ceil && !sc) return 'All lights out';
+    return `Ceiling ${ceil ? `${ceil}%` : 'off'}, sconces ${sc ? `${sc}%` : 'off'}`;
+  }
+  _lookActive(l) {
+    return Object.entries(this._ids).every(([g, ids]) => !ids.length || l.levels?.[g] == null || Math.abs(this._pct(ids) - l.levels[g]) <= 1);
+  }
+  async _saveLook(name) {
+    name = (name || '').trim();
+    if (!name) return;
+    const cap = this._capture();
+    const look = { id: `u${Date.now()}`, name, detail: this._describe(cap.levels), ...cap };
+    const ok = await this._saveData({ looks: [...this._looks(), look] });
+    this._sheet = null;
+    if (ok) this._say(`Saved ${name}`);
+  }
+  async _editLook(id, change) {
+    let looks = this._looks();
+    const cur = looks.find((l) => l.id === id);
+    if (!cur) return;
+    if (change === 'delete') looks = looks.filter((l) => l.id !== id);
+    else if (change === 'update') {
+      const cap = this._capture();
+      looks = looks.map((l) => (l.id === id ? { ...l, ...cap, detail: this._describe(cap.levels) } : l));
+    } else looks = looks.map((l) => (l.id === id ? { ...l, name: change.name.trim() || l.name } : l));
+    const ok = await this._saveData({ looks });
+    this._sheet = null;
+    if (ok) this._say(change === 'delete' ? `Deleted ${cur.name}` : change === 'update' ? `${cur.name} now matches the room` : 'Saved');
+  }
+  _lookDown(l, e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    this._heldAt = 0;
+    clearTimeout(this._lookTimer);
+    this._lookTimer = setTimeout(() => {
+      this._heldAt = Date.now();
+      this._haptic('medium');
+      this._sheet = { type: 'look', look: l, name: l.name };
+    }, 480);
+  }
+  _lookUp() {
+    clearTimeout(this._lookTimer);
+  }
+  _lookClick(l) {
+    const held = this._heldAt && Date.now() - this._heldAt < 1200;
+    this._heldAt = 0;
+    if (held || this._sheet) return;
+    this._applyLook(l);
+  }
+
+  /* ---------- color ---------- */
+  _targetIds() {
+    const ceil = this._ceilingIds('all');
+    const sc = [...this._ids.wall, ...this._ids.entry];
+    return this._target === 'ceiling' ? ceil : this._target === 'sconces' ? sc : [...ceil, ...sc];
+  }
+  _paint(color, quiet) {
+    const ids = this._targetIds().filter((id) => this._st(id)?.state === 'on');
+    if (!ids.length) {
+      if (!quiet) this._say('Turn those lights on first, then pick a color');
+      return false;
+    }
+    this._call('light', 'turn_on', { entity_id: ids, ...colorArgs(color) });
+    return true;
+  }
+  _openPicker() {
+    const snap = this._targetIds()
+      .map((id) => [id, this._colorOf(id)])
+      .filter(([, c]) => c);
+    if (!snap.length) return this._say('Turn those lights on first, then pick a color');
+    this._swatchBefore = this._swatch;
+    this._swatch = 'custom';
+    this._sheet = { type: 'color', snap };
+    this._paint(this._pick, true);
+  }
+  _pickSet(color) {
+    this._pick = color;
+    this._throttle('pick', () => this._paint(color, true), 260);
+  }
+  _wheel(e) {
+    if (e.type === 'pointerdown') {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      this._wheeling = true;
+    }
+    if (!this._wheeling) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    const h = (Math.round((Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360;
+    const s = Math.max(8, Math.min(100, Math.round((Math.hypot(dx, dy) / (r.width / 2)) * 100)));
+    this._pickSet({ hs: [h, s] });
+  }
+  _closePicker(keep) {
+    this._flush('pick');
+    if (keep) this._paint(this._pick, true);
+    else {
+      (this._sheet.snap || []).forEach(([id, c]) => this._call('light', 'turn_on', { entity_id: id, ...colorArgs(c) }));
+      this._swatch = this._swatchBefore;
+    }
+    this._sheet = null;
+  }
+
+  /* ---------- screen side, follow, match ---------- */
+  _screenSide() {
+    this._haptic();
+    const n = Math.max(1, Number(this._stg.saved.lighting?.screenSide ?? this._config.screen_side) || 1);
+    const ids = COLS.flatMap((c) => this._ids[c].slice(0, n));
+    COLS.forEach((c) => this._opt.delete(this._ids[c].join()));
+    this._opt.delete(this._ceilingIds('all').join());
+    this._call('light', 'turn_off', { entity_id: ids, transition: 1 });
+    this._check(ids, false, 'The screen-side lights', () => this._screenSide());
+  }
+  /* With the Home Assistant parts installed, the levels live in Settings and the rule is rebuilt from them. */
+  async _followLevel(key, delta, min, max) {
+    const cur = this._stg.lighting.follow;
+    const follow = { ...cur, [key]: Math.max(min, Math.min(max, cur[key] + delta)) };
+    const saved = (this._data && this._data.settings) || {};
+    await this._saveData({ settings: { ...saved, lighting: { ...(saved.lighting || {}), follow } } });
+    if (!isAdmin(this._hass)) return this._say('Saved, but only an admin login can update the rule');
+    try {
+      await this._hass.callApi('POST', `config/automation/config/${AUTO_ID}`, buildAutomation({ ...settingsOf(this._data), entities: { ...settingsOf(this._data).entities } }));
+    } catch (_) {
+      this._say('Saved, but Home Assistant did not accept the updated rule');
+    }
+  }
+  _num(key, delta, min, max) {
+    const id = this._config.entities[key];
+    const s = this._st(id);
+    if (!s) return;
+    const v = Math.max(min, Math.min(max, Number(s.state) + delta));
+    this._call('input_number', 'set_value', { entity_id: id, value: v });
+  }
+  updated() {
+    this._matchMovie();
+  }
+  async _matchMovie() {
+    if (!this._data.matchMovie || !this._hass) return;
+    const p = this._st(this._config.entities.player);
+    const pic = p && p.attributes.entity_picture;
+    const waiting = p && ['paused', 'idle'].includes(p.state) && p.attributes.media_title && pic;
+    if (!waiting) {
+      if (p && p.state === 'playing') this._matched = null;
+      return;
+    }
+    if (this._matched === pic) return;
+    this._matched = pic;
+    const hs = await this._artColor(this._hass.hassUrl ? this._hass.hassUrl(pic) : pic);
+    if (!hs) return;
+    const ids = [...this._ids.wall, ...this._ids.entry].filter((id) => this._st(id)?.state === 'on');
+    if (ids.length) this._call('light', 'turn_on', { entity_id: ids, hs_color: hs, transition: 2 });
+  }
+  _artColor(url) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = c.height = 24;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, 24, 24);
+          const d = ctx.getImageData(0, 0, 24, 24).data;
+          let r = 0, g = 0, b = 0, w = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+            const sat = mx ? (mx - Math.min(d[i], d[i + 1], d[i + 2])) / mx : 0;
+            const k = sat * sat * (mx / 255) + 0.01;
+            r += d[i] * k;
+            g += d[i + 1] * k;
+            b += d[i + 2] * k;
+            w += k;
+          }
+          const hs = rgbToHs(r / w, g / w, b / w);
+          const want = Number(this._stg.lighting.matchStrength) || 70;
+          resolve([hs[0], Math.max(want - 15, Math.min(want + 15, hs[1]))]);
+        } catch (_) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+  }
+
+  /* ---------- render ---------- */
+  render() {
+    if (!this._hass) return nothing;
+    const c = this._config;
+    const st = this._stg;
+    const colors = st.saved.lighting?.colors ? st.lighting.colors : c.colors;
+    const all = this._allIds().filter((id) => this._st(id));
+    const house = all.length ? all.reduce((a, id) => a + this._one(id), 0) / all.length / 100 : 0;
+    const anyOn = all.some((id) => this._st(id).state === 'on');
+    const ceilIds = this._ceilingIds();
+    const ceilPct = this._pct(ceilIds);
+    if (this._hass && followEntity(this._hass) !== this._auto) this._rewatch();
+    const followId = this._auto || c.entities.follow;
+    const follow = this._st(followId);
+    const missing = this._watched.filter((id) => !this._hass.states[id]).length;
+
+    const bar = (name, ids, label) => {
+      const pct = this._pct(ids);
+      const ok = this._ok(ids);
+      return html`<div class="lrow">
+        <theater-control-slider
+          label=${`${name} brightness`}
+          value-text=${`${pct}%`}
+          .min=${0}
+          .max=${100}
+          .step=${1}
+          .value=${pct}
+          .disabled=${!ok}
+          @slide=${(e) => this._slide(ids, e.detail.value, false)}
+          @commit=${(e) => this._slide(ids, e.detail.value, true)}
+        >
+          <div class="bar-label ${pct > 0 ? 'lit' : ''}"><span>${name}</span><span>${!ids.some((i) => this._st(i)) ? 'Not linked' : !ok ? 'Offline' : pct > 0 ? `${pct}%` : 'Off'}</span></div>
+        </theater-control-slider>
+        <button class="toggle lamp" aria-label=${`${label} on or off`} aria-pressed=${pct > 0} ?disabled=${!ok} @click=${() => this._toggle(ids, label)}>${icons.bulb(22)}</button>
+      </div>`;
+    };
+
+    return html`
+      <div class="root tab" style="--house:${house.toFixed(3)};${this._dim()}">
+        <header class="top">
+          <div class="brand">
+            <h1>Lighting</h1>
+            <span class="mode">${st.display.title || c.title}${missing ? html`<span style="color:var(--lamp);margin-left:10px">${missing} not linked</span>` : nothing}</span>
+          </div>
+          <div class="top-right">
+            <span class="clock">${this._clock()}</span>
+            <button
+              class="switch"
+              role="switch"
+              aria-label="All theater lights"
+              aria-checked=${anyOn}
+              @click=${() => {
+                this._haptic('medium');
+                this._opt.clear();
+                this._call('light', anyOn ? 'turn_off' : 'turn_on', { entity_id: this._allIds(), transition: 1 });
+              }}
+            ></button>
+          </div>
+        </header>
+
+        <section class="panel plan-wrap" aria-label="Room plan">${this._renderPlan()}</section>
+
+        <section class="col lt-side" aria-label="Lighting controls">
+          <div class="head">
+            <span class="label">Looks<span class="hintline">Hold one to rename, update or delete</span></span>
+            <button class="pill" @click=${() => (this._sheet = { type: 'save', name: '' })}>Save current as a look</button>
+          </div>
+          <div class="looks">
+            ${this._looks().map(
+              (l) => html`<button
+                class="look"
+                aria-pressed=${this._lookActive(l)}
+                @pointerdown=${(e) => this._lookDown(l, e)}
+                @pointerup=${this._lookUp}
+                @pointerleave=${this._lookUp}
+                @pointercancel=${this._lookUp}
+                @contextmenu=${(e) => e.preventDefault()}
+                @click=${() => this._lookClick(l)}
+              >
+                <b>${l.name}</b><small>${l.detail || ''}</small>
+              </button>`
+            )}
+          </div>
+          <div class="rule"></div>
+          <div class="head">
+            <span class="label">Groups</span>
+            <button class="pill" @click=${this._screenSide}>Screen side off</button>
+          </div>
+          ${bar(this._col === 'all' ? 'Ceiling' : `Ceiling, ${COL_NAME[this._col].toLowerCase()} column`, ceilIds, 'The ceiling lights')}
+          <div class="seg" role="group" aria-label="Ceiling column">
+            ${['all', ...COLS].map((k) => html`<button aria-pressed=${this._col === k} @click=${() => (this._col = k)}>${COL_NAME[k]}</button>`)}
+          </div>
+          ${this._ids.wall.length ? bar('Wall sconces', this._ids.wall, 'The wall sconces') : nothing} ${this._ids.entry.length ? bar('Entry sconces', this._ids.entry, 'The entry sconces') : nothing}
+          ${(this._custom || []).filter((g) => g.ids.length).map((g) => bar(g.name, g.ids, g.name))}
+          <div class="head">
+            <span class="label">Color</span>
+            <div class="seg mini" role="group" aria-label="Color applies to">
+              ${[
+                ['ceiling', 'Ceiling'],
+                ['sconces', 'Sconces'],
+                ['both', 'Both, matched'],
+              ].map(([k, n]) => html`<button aria-pressed=${this._target === k} @click=${() => (this._target = k)}>${n}</button>`)}
+            </div>
+          </div>
+          <div class="swatches">
+            ${colors.map(
+              (s) => html`<button
+                class="swatch"
+                aria-pressed=${this._swatch === s.name}
+                @click=${() => {
+                  this._haptic();
+                  if (this._paint(s.color)) this._swatch = s.name;
+                }}
+              >
+                <i style="background:${colorCss(s.color)}"></i>${s.name}
+              </button>`
+            )}
+            <button class="swatch" aria-pressed=${this._swatch === 'custom'} @click=${this._openPicker}>
+              <i style="background:conic-gradient(#f44,#fc3,#4d4,#3cc,#46f,#c4f,#f44)"></i>Custom
+            </button>
+          </div>
+          <div class="rule"></div>
+          <div class="follow">
+            <div><b>Follow the movie</b><small>Lights change on their own when you play or pause</small></div>
+            <div style="display:flex;gap:12px;align-items:center">
+              <button class="pill" @click=${() => (this._sheet = { type: 'levels' })}>Levels</button>
+              <button class="switch" role="switch" aria-label="Follow the movie" aria-checked=${!!follow && follow.state === 'on'} ?disabled=${!follow} @click=${() => this._call(followId.split('.')[0], 'toggle', { entity_id: followId })}></button>
+            </div>
+          </div>
+          <div class="follow">
+            <div><b>Match the movie</b><small>Before it starts, the sconces take their color from its artwork</small></div>
+            <button
+              class="switch"
+              role="switch"
+              aria-label="Match the movie"
+              aria-checked=${!!this._data.matchMovie}
+              @click=${() => {
+                this._matched = null;
+                this._saveData({ matchMovie: !this._data.matchMovie });
+              }}
+            ></button>
+          </div>
+          ${this._renderSheet()}
+        </section>
+        ${this._renderToast()}
+      </div>
+    `;
+  }
+
+  _renderPlan() {
+    const DIM = 'rgba(238,234,228,.26)';
+    const projOn = this._isOn(this._st(this._config.entities.projector));
+    const room = this._config.room;
+    const spread = (n, a, b) => Array.from({ length: n }, (_, i) => (n === 1 ? (a + b) / 2 : a + (i * (b - a)) / (n - 1)));
+    const xs = { left: 120, center: 210, right: 300 };
+    const ring = (id, x, y) => {
+      const s = this._st(id);
+      const lv = this._one(id) / 100;
+      const r = 13;
+      const circ = 2 * Math.PI * r;
+      const colr = this._cssOf(id);
+      if (this._stg.display.plan === 'dots') {
+        return svg`<circle cx=${x} cy=${y} r="9" fill=${lv > 0 ? colr : 'none'} opacity=${lv > 0 ? (0.3 + 0.7 * lv).toFixed(2) : 1} stroke=${lv > 0 ? 'none' : DIM} stroke-width="2"/>`;
+      }
+      return svg`<circle cx=${x} cy=${y} r=${r} fill="none" stroke=${s && !this._up(s) ? 'rgba(255,143,134,.7)' : DIM} stroke-width="2.4"/>
+        ${lv > 0
+          ? svg`<circle cx=${x} cy=${y} r=${r} fill="none" stroke=${colr} stroke-width="2.4" stroke-linecap="round" stroke-dasharray="${(circ * lv).toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 ${x} ${y})"/>
+              <circle cx=${x} cy=${y} r="6" fill=${colr} opacity=${(0.35 + 0.65 * lv).toFixed(2)}/>`
+          : nothing}`;
+    };
+    const cap = (ids, i, x, y, vertical) => {
+      const id = ids[Math.min(i, ids.length - 1)];
+      const lv = id ? this._one(id) / 100 : 0;
+      const colr = id ? this._cssOf(id) : '#ffb866';
+      const len = 34;
+      const f = Math.max(0, len * lv - 3);
+      return vertical
+        ? svg`<rect x=${x} y=${y - len / 2} width="10" height=${len} rx="4" fill="#0b0b0b" stroke=${DIM} stroke-width="1.6"/><rect x=${x + 1.5} y=${y + len / 2 - 1.5 - f} width="7" height=${f} rx="2.5" fill=${colr}/>`
+        : svg`<rect x=${x - len / 2} y=${y} width=${len} height="10" rx="4" fill="#0b0b0b" stroke=${DIM} stroke-width="1.6"/><rect x=${x - len / 2 + 1.5} y=${y + 1.5} width=${f} height="7" rx="2.5" fill=${colr}/>`;
+    };
+    const left = spread(Math.max(0, Number(room.sconces_left) || 0), 130, 410);
+    const right = spread(Math.max(0, Number(room.sconces_right) || 0), 170, 330);
+    const sel = this._col;
+    return svg`<svg viewBox="0 0 420 560" role="img" aria-label="Room plan. Tap a ceiling column to select it.">
+      <path d="M288 536H26V26h368v510h-34" fill="none" stroke="rgba(238,234,228,.28)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M96 46h228" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,.32)'} stroke-width="5" stroke-linecap="round"/>
+      <text x="210" y="74" text-anchor="middle" font-size="12.5" fill="#a39d94">Screen</text>
+      <rect x="130" y="420" width="160" height="46" rx="10" fill="none" stroke="rgba(238,234,228,.2)" stroke-width="1.4"/>
+      <rect x="130" y="466" width="160" height="12" rx="5" fill="none" stroke="rgba(238,234,228,.2)" stroke-width="1.4"/>
+      ${COLS.map((k) => {
+        const ids = this._ids[k];
+        const ys = spread(ids.length, 135, 375);
+        return svg`${ids.map((id, i) => ring(id, xs[k], ys[i]))}
+          ${sel === k ? svg`<rect x=${xs[k] - 26} y="106" width="52" height="298" rx="26" fill="none" stroke="#eeeae4" stroke-width="1.5" stroke-dasharray="5 6"/>` : nothing}
+          <rect class="hit" x=${xs[k] - 44} y="96" width="88" height="318" @click=${() => (this._col = sel === k ? 'all' : k)}/>`;
+      })}
+      ${left.map((y, i) => cap(this._ids.wall, i, 21, y, true))}
+      ${right.map((y, i) => cap(this._ids.wall, left.length + i, 389, y, true))}
+      ${[268, 380].map((x, i) => cap(this._ids.entry, i, x, 531, false))}
+    </svg>`;
+  }
+
+  _renderSheet() {
+    const sh = this._sheet;
+    if (!sh) return nothing;
+    const close = () => (this._sheet = null);
+    if (sh.type === 'color') {
+      const hs = this._pick.hs || [40, 0];
+      const k = this._pick.k;
+      const rad = ((hs[0] * Math.PI) / 180);
+      const rr = k ? 0 : hs[1] / 2;
+      const strong = `hsl(${hs[0]} 100% 50%)`;
+      return html`<div class="veil2" @click=${() => this._closePicker(false)}></div>
+        <div class="sheet cp" role="dialog" aria-label="Custom color">
+          <div class="wheel" @pointerdown=${this._wheel} @pointermove=${this._wheel} @pointerup=${() => (this._wheeling = false)} @pointercancel=${() => (this._wheeling = false)}>
+            <i style="left:${50 + Math.cos(rad) * rr}%;top:${50 + Math.sin(rad) * rr}%;background:${colorCss(this._pick)}"></i>
+          </div>
+          <div class="cpr">
+            <p class="sheet-title" style="margin:0">Custom color</p>
+            <div class="grad">
+              <small>Color strength</small>
+              <theater-control-slider label="Color strength" style="--tcs-track:linear-gradient(90deg,#f1ede6,${strong})" .min=${8} .max=${100} .step=${1} .value=${k ? 8 : hs[1]}
+                @slide=${(e) => this._pickSet({ hs: [hs[0], e.detail.value] })} @commit=${(e) => this._pickSet({ hs: [hs[0], e.detail.value] })}></theater-control-slider>
+            </div>
+            <div class="grad">
+              <small>Or plain white, warm to cool</small>
+              <theater-control-slider label="White temperature" style="--tcs-track:linear-gradient(90deg,#ffb866,#fff3e0,#d6e4ff);${k ? '' : '--tcs-edge:rgba(255,255,255,.35)'}" .min=${2200} .max=${6500} .step=${100} .value=${k || 2700}
+                @slide=${(e) => this._pickSet({ k: e.detail.value })} @commit=${(e) => this._pickSet({ k: e.detail.value })}></theater-control-slider>
+            </div>
+            <div class="btnrow" style="margin-top:auto">
+              <button class="key" @click=${() => this._closePicker(false)}>Cancel</button>
+              <button class="key go" @click=${() => this._closePicker(true)}>Use this color</button>
+            </div>
+          </div>
+        </div>`;
+    }
+    if (sh.type === 'levels') {
+      const e = this._config.entities;
+      const row = (label, key, step, min, max, unit) => {
+        const s = this._st(e[key]);
+        return html`<div class="setrow">
+          <span>${label}</span>
+          ${s
+            ? html`<div class="stepper">
+                <button aria-label=${`${label} down`} @click=${() => this._num(key, -step, min, max)}>${icons.minus(20)}</button>
+                <b>${Math.round(Number(s.state))}${unit}</b>
+                <button aria-label=${`${label} up`} @click=${() => this._num(key, step, min, max)}>${icons.plus(20)}</button>
+              </div>`
+            : html`<span class="sub">Not linked</span>`}
+        </div>`;
+      };
+      const F = this._stg.lighting.follow;
+      const srow = (label, key, step, min, max, unit) => html`<div class="setrow">
+        <span>${label}</span>
+        <div class="stepper">
+          <button aria-label=${`${label} down`} @click=${() => this._followLevel(key, -step, min, max)}>${icons.minus(20)}</button>
+          <b>${F[key]}${unit}</b>
+          <button aria-label=${`${label} up`} @click=${() => this._followLevel(key, step, min, max)}>${icons.plus(20)}</button>
+        </div>
+      </div>`;
+      return html`<div class="veil2" @click=${close}></div>
+        <div class="sheet" style="left:0;right:0;bottom:60px" role="dialog" aria-label="Follow the movie levels">
+          <p class="sheet-title">Follow the movie</p>
+          ${this._auto
+            ? html`${srow('Sconces when playing', 'play', 5, 0, 100, '%')} ${srow('Sconces when paused', 'pause', 5, 0, 100, '%')} ${srow('Ceiling when paused', 'pauseCeiling', 5, 0, 100, '%')} ${srow('Fade time', 'fade', 1, 0, 20, ' s')}`
+            : html`${row('Sconces when playing', 'play_level', 5, 0, 100, '%')} ${row('Sconces when paused', 'pause_level', 5, 0, 100, '%')} ${row('Fade time', 'fade', 1, 0, 20, ' s')}`}
+          <div class="btnrow"><button class="key go" @click=${close}>Done</button></div>
+        </div>`;
+    }
+    if (sh.type === 'save') {
+      return html`<div class="veil2" @click=${close}></div>
+        <div class="sheet" style="left:0;right:0;top:44px" role="dialog" aria-label="Save a look">
+          <p class="sheet-title">Save the lights as they are now</p>
+          <label class="sub" for="lookname">Name</label>
+          <input id="lookname" class="field" style="margin-top:6px" maxlength="24" placeholder="Card night" .value=${sh.name} @input=${(e) => (sh.name = e.target.value)} @keydown=${(e) => e.key === 'Enter' && this._saveLook(sh.name)} />
+          <div class="btnrow">
+            <button class="key" @click=${close}>Cancel</button>
+            <button class="key go" @click=${() => this._saveLook(sh.name)}>Save look</button>
+          </div>
+        </div>`;
+    }
+    const l = sh.look;
+    return html`<div class="veil2" @click=${close}></div>
+      <div class="sheet" style="left:0;right:0;top:44px" role="dialog" aria-label=${`Edit ${l.name}`}>
+        <p class="sheet-title">Edit this look</p>
+        <label class="sub" for="lookedit">Name</label>
+        <input id="lookedit" class="field" style="margin-top:6px" maxlength="24" .value=${sh.name} @input=${(e) => (sh.name = e.target.value)} />
+        <div class="btnrow">
+          <button class="key danger" @click=${() => this._editLook(l.id, 'delete')}>Delete</button>
+          <button class="key" @click=${() => this._editLook(l.id, 'update')}>Update to current lights</button>
+          <button class="key go" @click=${() => this._editLook(l.id, { name: sh.name })}>Save name</button>
+        </div>
+      </div>`;
+  }
+}
+
+if (!customElements.get('theater-lighting-card')) {
+  customElements.define('theater-lighting-card', TheaterLightingCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: 'theater-lighting-card', name: 'Theater Lighting', description: 'Room plan, looks, groups and color for the theater lights.', preview: false });
+}

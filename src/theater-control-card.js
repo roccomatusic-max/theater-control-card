@@ -1,0 +1,1066 @@
+import { LitElement, html, svg, nothing } from 'lit';
+import displayFont from '@fontsource-variable/bodoni-moda/files/bodoni-moda-latin-opsz-normal.woff2';
+import sansFont from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2';
+import { icons } from './icons.js';
+import { styles } from './styles.js';
+import './slider.js';
+import { ArtLoader } from './art.js';
+import { loadData, saveData } from './base.js';
+import { settingsOf, sceneVars, sceneDetail, sceneChanges } from './settings-model.js';
+import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
+
+const VERSION = '1.4.0';
+
+const DEFAULTS = {
+  title: 'Theater',
+  entities: {
+    projector: 'media_player.theater_projector',
+    receiver: 'media_player.theater_receiver',
+    player: 'media_player.theater_apple_tv',
+    remote: 'remote.theater_apple_tv',
+    mode: 'input_select.theater_mode',
+    follow: 'input_boolean.theater_follow_movie',
+  },
+  lights: [
+    { entity: 'light.theater_ceiling', name: 'Ceiling', role: 'ceiling' },
+    { entity: 'light.theater_sconces', name: 'Wall sconces', role: 'sconces' },
+    { entity: 'light.theater_entry_sconces', name: 'Entry sconces', role: 'entry' },
+  ],
+  light_presets: [
+    { name: 'Bright', levels: { ceiling: 100, sconces: 100, entry: 100 } },
+    { name: 'Dim', levels: { ceiling: 30, sconces: 40, entry: 40 } },
+    { name: 'Movie', levels: { ceiling: 0, sconces: 15, entry: 10 } },
+    { name: 'Off', levels: { ceiling: 0, sconces: 0, entry: 0 } },
+  ],
+  scenes: [
+    { name: 'Movie Night', script: 'script.theater_movie_night', mode: 'Movie Night', icon: 'film', detail: 'Projector on, lights down low', changes: ['Projector on', 'Receiver on, set to Apple TV', 'Ceiling lights off', 'Wall sconces to 15%', 'Entry sconces to 10%'] },
+    { name: 'Gaming', script: 'script.theater_gaming', mode: 'Gaming', icon: 'game', detail: 'Console on the big screen', changes: ['Projector on', 'Receiver on, set to the console', 'Ceiling lights off', 'Wall sconces to 30%', 'Entry sconces to 20%'] },
+    { name: 'Intermission', script: 'script.theater_intermission', mode: 'Intermission', icon: 'cup', detail: 'Pause and raise the lights', changes: ['Apple TV paused', 'Ceiling lights to 40%', 'Wall and entry sconces to 60%', 'Projector and receiver stay on'] },
+  ],
+  all_off: 'script.theater_all_off',
+  off_mode: 'Off',
+  sources: [
+    { name: 'Apple TV', source: 'Apple TV' },
+    { name: 'Console', source: 'Game' },
+  ],
+  max_volume: 80,
+  usual_volume: 45,
+  dark_room: true,
+  dark_room_delay: 60,
+  room: { ceiling_rows: 3, sconces_left: 3, sconces_right: 2 },
+};
+
+const LIVE = ['playing', 'paused', 'buffering'];
+const DOWN = ['off', 'standby', 'unavailable', 'unknown'];
+
+let fontsReady = false;
+function loadFonts() {
+  if (fontsReady || typeof FontFace === 'undefined') return;
+  fontsReady = true;
+  try {
+    const faces = [
+      new FontFace('TCC Display', `url(${displayFont}) format('woff2')`, { weight: '400 900', style: 'normal' }),
+      new FontFace('TCC Sans', `url(${sansFont}) format('woff2')`, { weight: '100 900', stretch: '62% 125%', style: 'normal' }),
+    ];
+    faces.forEach((f) => {
+      document.fonts.add(f);
+      f.load().catch(() => {});
+    });
+  } catch (_) {}
+}
+
+const clock = (sec) => {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = String(sec % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+};
+
+const titleCase = (t) =>
+  String(t || '')
+    .toLowerCase()
+    .replace(/(^|[\s\-+/])([a-z])/g, (_, a, b) => a + b.toUpperCase())
+    .replace(/\bDts\b/g, 'DTS')
+    .replace(/\bPcm\b/g, 'PCM')
+    .replace(/\bHd\b/g, 'HD');
+
+const remaining = (sec) => {
+  const m = Math.max(0, Math.round(sec / 60));
+  if (m < 1) return 'Less than a minute left';
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return `${h ? `${h} hr ` : ''}${r || !h ? `${r} min ` : ''}left`;
+};
+
+/* What the receiver says it is decoding. Lit only for a real surround format, not an upmix. */
+const soundFormat = (a) => {
+  const raw = String(a.sound_mode_raw || a.sound_mode || '').toUpperCase();
+  if (!raw) return null;
+  if (raw.includes('ATMOS')) return { name: 'Dolby Atmos', lit: true };
+  if (raw.includes('DTS:X') || raw.includes('DTS-X')) return { name: 'DTS:X', lit: true };
+  if (raw.includes('TRUEHD')) return { name: 'Dolby TrueHD', lit: true };
+  if (raw.includes('DTS') && (raw.includes('HD') || raw.includes('MSTR'))) return { name: 'DTS-HD', lit: true };
+  if (raw.includes('DOLBY SURROUND') || raw.includes('NEURAL')) return { name: titleCase(a.sound_mode || raw), lit: false };
+  if (raw.includes('DTS')) return { name: 'DTS', lit: true };
+  if (raw.includes('DOLBY')) return { name: 'Dolby Digital', lit: true };
+  return { name: titleCase(a.sound_mode || raw), lit: false };
+};
+
+const USUAL_KEY = 'theater-control-card:usual-volume';
+
+class TheaterControlCard extends LitElement {
+  static properties = {
+    _config: { state: true },
+    _view: { state: true },
+    _holding: { state: true },
+    _hint: { state: true },
+    _tick: { state: true },
+    _starting: { state: true },
+    _preview: { state: true },
+    _scrub: { state: true },
+    _usual: { state: true },
+    _data: { state: true },
+  };
+
+  static styles = styles;
+
+  static getStubConfig() {
+    return {};
+  }
+
+  constructor() {
+    super();
+    this._config = DEFAULTS;
+    this._view = 'playing';
+    this._holding = false;
+    this._hint = '';
+    this._tick = 0;
+    this._starting = null;
+    this._preview = null;
+    this._scrub = null;
+    this._usual = null;
+    try {
+      const u = Number(localStorage.getItem(USUAL_KEY));
+      if (u > 0) this._usual = u;
+    } catch (_) {}
+    this._art = new ArtLoader(this);
+    this._wakeUntil = 0;
+    this._playSince = 0;
+    this._opt = new Map();
+    this._throttles = new Map();
+    this._watched = [];
+    this._sig = [];
+    this._onResize = () => this._measure();
+    loadFonts();
+  }
+
+  setConfig(config) {
+    const c = config || {};
+    this._config = {
+      ...DEFAULTS,
+      ...c,
+      entities: { ...DEFAULTS.entities, ...(c.entities || {}) },
+      room: { ...DEFAULTS.room, ...(c.room || {}) },
+    };
+    this._base = this._config;
+    try {
+      const b = this._config;
+      const e = b.entities;
+      localStorage.setItem('tcc:base:home', JSON.stringify({ entities: { projector: e.projector, receiver: e.receiver, player: e.player, remote: e.remote }, theater: { sources: b.sources, maxVolume: b.max_volume, usualVolume: b.usual_volume } }));
+    } catch (_) {}
+    this._applySettings();
+  }
+
+  /* Saved settings (from the Settings tab) laid over the dashboard file. */
+  _applySettings() {
+    const b = this._base;
+    const st = settingsOf(this._data);
+    const sv = st.saved;
+    const c = { ...b, entities: { ...b.entities } };
+    const D = sv.display || {};
+    const T = sv.theater || {};
+    if (D.title) c.title = D.title;
+    if (D.dark != null) c.dark_room = D.dark;
+    if (D.darkDelay != null) c.dark_room_delay = D.darkDelay;
+    c.dark_wake = D.darkWake ?? 10;
+    c.clock = D.clock || '12';
+    c.dim = !!D.dim;
+    c.haptics = D.haptics !== false;
+    if (T.maxVolume != null) c.max_volume = T.maxVolume;
+    if (T.usualVolume != null) c.usual_volume = T.usualVolume;
+    c.usual_saved = T.usualVolume != null;
+    c.step = T.step ?? 0.5;
+    c.hold = T.hold ?? 0.9;
+    c.show_art = T.art !== false;
+    c.show_ends = T.ends !== false;
+    c.show_badge = T.badge !== false;
+    if (T.sources) c.sources = T.sources;
+    ['projector', 'receiver', 'player', 'remote'].forEach((k) => sv.entities && sv.entities[k] && (c.entities[k] = sv.entities[k]));
+    this._offGen = null;
+    /* With the Home Assistant parts installed, lights and scenes come from Settings, never from a file. */
+    const parts = !!this._hass && hasScript(this._hass);
+    const L = st.lighting;
+    if (sv.lighting || parts) {
+      c.lights = [
+        { name: 'Ceiling', role: 'ceiling', ids: [...L.columns.left, ...L.columns.center, ...L.columns.right] },
+        { name: 'Wall sconces', role: 'sconces', ids: L.wall },
+        { name: 'Entry sconces', role: 'entry', ids: L.entry },
+      ].filter((l) => l.ids.length);
+    } else c.lights = b.lights.map((l) => ({ ...l, ids: l.ids || [l.entity] }));
+    c.lights.forEach((l) => (l.entity = l.ids.join()));
+    const scriptId = parts ? `script.${SCRIPT_ID}` : 'script.theater_scene';
+    if (sv.scenes || parts) {
+      st.entities = { ...st.entities, ...c.entities };
+      const srcName = (v) => (c.sources.find((x) => x.source === v) || {}).name;
+      const mk = (g) => ({ name: g.name, script: scriptId, mode: g.name, icon: g.icon || 'film', detail: sceneDetail(g), changes: sceneChanges(g, srcName(g.source)), gen: g, vars: sceneVars(g, st) });
+      c.scenes = st.scenes.filter((g) => !g.fixed).map(mk);
+      const off = st.scenes.find((g) => g.fixed);
+      if (off) {
+        this._offGen = mk(off);
+        c.off_mode = off.name;
+      }
+      c.entities.mode = SCENE_TEXT;
+    }
+    this._config = c;
+    this._followAuto = this._hass ? followEntity(this._hass) : undefined;
+    if (this._followAuto) delete c.entities.follow;
+    if (parts) c.all_off = null;
+    this._needSetup = !!this._hass && !parts && !this._hass.states['script.theater_movie_night'];
+    this._partsSeen = parts;
+    this._watched = [...Object.values(c.entities), ...c.lights.flatMap((l) => l.ids), ...c.scenes.map((x) => x.script), c.all_off, 'sun.sun', this._followAuto].filter(Boolean);
+    this._sig = [];
+  }
+  async _reloadData() {
+    if (!this._hass) return;
+    this._data = await loadData(this._hass);
+    this._applySettings();
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this._reloadData();
+    else if (hasScript(hass) !== this._partsSeen || followEntity(hass) !== this._followAuto) this._applySettings();
+    const ps = hass.states[this._config.entities.player];
+    const isPlaying = !!ps && ps.state === 'playing';
+    if (isPlaying && !this._playSince) this._playSince = Date.now();
+    if (!isPlaying) this._playSince = 0;
+    const sig = this._watched.map((id) => hass.states[id]);
+    if (sig.length !== this._sig.length || sig.some((s, i) => s !== this._sig[i])) {
+      this._sig = sig;
+      this.requestUpdate();
+    }
+  }
+  get hass() {
+    return this._hass;
+  }
+
+  getCardSize() {
+    return 12;
+  }
+  getGridOptions() {
+    return { columns: 'full' };
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener('resize', this._onResize);
+    this._onData = (e) => {
+      this._data = e.detail || {};
+      this._applySettings();
+    };
+    this._onVisible = () => document.visibilityState === 'visible' && this._reloadData();
+    window.addEventListener('tcc-data', this._onData);
+    document.addEventListener('visibilitychange', this._onVisible);
+    this._timer = setInterval(() => (this._tick = Date.now()), 1000);
+    if (typeof ResizeObserver !== 'undefined') {
+      this._ro = new ResizeObserver(() => this._measure());
+      this._ro.observe(this);
+    }
+    requestAnimationFrame(() => this._measure());
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('tcc-data', this._onData);
+    document.removeEventListener('visibilitychange', this._onVisible);
+    clearInterval(this._timer);
+    if (this._ro) this._ro.disconnect();
+    clearTimeout(this._holdTimer);
+  }
+  firstUpdated() {
+    this._measure();
+  }
+
+  /* Fill the space under whatever header the dashboard has. */
+  _measure() {
+    const top = Math.max(0, this.getBoundingClientRect().top);
+    const h = Math.round(window.innerHeight - top);
+    if (h <= 0) return;
+    this.style.setProperty('--tcc-h', `${h}px`);
+    const wide = this.offsetWidth >= 900;
+    this.toggleAttribute('compact', wide && h < 760);
+    this.toggleAttribute('roomy', wide && h >= 900);
+  }
+
+  /* ---------- state helpers ---------- */
+  _st(id) {
+    return id && this._hass ? this._hass.states[id] : undefined;
+  }
+  _up(s) {
+    return !!s && s.state !== 'unavailable' && s.state !== 'unknown';
+  }
+  _isOn(s) {
+    return !!s && !DOWN.includes(s.state) && s.state !== 'idle_off';
+  }
+  _call(domain, service, data) {
+    if (!this._hass) return;
+    this._hass.callService(domain, service, data);
+  }
+  _haptic(kind = 'light') {
+    if (this._config.haptics === false) return;
+    window.dispatchEvent(new CustomEvent('haptic', { detail: kind }));
+  }
+  _optSet(key, v) {
+    this._opt.set(key, { v, t: Date.now() });
+    this.requestUpdate();
+  }
+  _optGet(key, actual) {
+    const o = this._opt.get(key);
+    if (o && Date.now() - o.t < 2500) return o.v;
+    return actual;
+  }
+  _throttle(key, fn, ms = 180) {
+    const t = this._throttles.get(key) || { last: 0, timer: null };
+    const now = Date.now();
+    clearTimeout(t.timer);
+    if (now - t.last >= ms) {
+      t.last = now;
+      fn();
+    } else {
+      t.timer = setTimeout(() => {
+        t.last = Date.now();
+        fn();
+      }, ms - (now - t.last));
+    }
+    this._throttles.set(key, t);
+  }
+
+  /* ---------- lights ---------- */
+  _lightPct(l) {
+    const live = l.ids.map((id) => this._st(id)).filter(Boolean);
+    let pct = 0;
+    if (live.length) {
+      pct = Math.round(
+        live.reduce((a, s) => {
+          if (s.state !== 'on') return a;
+          const b = s.attributes.brightness;
+          return a + (b == null ? 100 : Math.max(1, Math.round((b / 255) * 100)));
+        }, 0) / live.length
+      );
+    }
+    return this._optGet(`light:${l.entity}`, pct);
+  }
+  _setLight(l, pct, final) {
+    this._optSet(`light:${l.entity}`, pct);
+    const send = () => {
+      if (pct <= 0) this._call('light', 'turn_off', { entity_id: l.ids });
+      else this._call('light', 'turn_on', { entity_id: l.ids, brightness_pct: pct });
+    };
+    if (final) {
+      const t = this._throttles.get(l.entity);
+      if (t) clearTimeout(t.timer);
+      send();
+    } else this._throttle(l.entity, send);
+  }
+  _toggleLight(l) {
+    this._haptic();
+    const on = this._lightPct(l) > 0;
+    this._opt.delete(`light:${l.entity}`);
+    this._call('light', on ? 'turn_off' : 'turn_on', { entity_id: l.ids });
+  }
+  _applyPreset(p) {
+    this._haptic();
+    this._config.lights.forEach((l) => {
+      const v = p.levels?.[l.role];
+      if (v == null) return;
+      this._optSet(`light:${l.entity}`, v);
+      if (v <= 0) this._call('light', 'turn_off', { entity_id: l.ids, transition: 1 });
+      else this._call('light', 'turn_on', { entity_id: l.ids, brightness_pct: v, transition: 1 });
+    });
+  }
+
+  /* ---------- sound ---------- */
+  _setVolume(v, final) {
+    const id = this._config.entities.receiver;
+    this._optSet('vol', v);
+    const send = () => this._call('media_player', 'volume_set', { entity_id: id, volume_level: Math.round(v * 10) / 1000 });
+    if (final) {
+      const t = this._throttles.get('vol');
+      if (t) clearTimeout(t.timer);
+      send();
+    } else this._throttle('vol', send, 160);
+  }
+  _nudgeVolume(dir, current) {
+    this._haptic();
+    const id = this._config.entities.receiver;
+    const step = Number(this._config.step) || 0.5;
+    if (step === 0.5) {
+      this._optSet('vol', Math.max(0, Math.min(98, current + dir * 0.5)));
+      this._call('media_player', dir > 0 ? 'volume_up' : 'volume_down', { entity_id: id });
+    } else this._setVolume(Math.max(0, Math.min(98, current + dir * step)), true);
+  }
+
+  /* ---------- scenes and power ---------- */
+  _runScene(s) {
+    this._haptic('medium');
+    this._starting = s.gen ? s.gen.id : s.script;
+    clearTimeout(this._startTimer);
+    this._startTimer = setTimeout(() => (this._starting = null), 1400);
+    if (s.gen) {
+      this._lastGen = s.gen.id;
+      this._call('script', 'turn_on', { entity_id: s.script, variables: s.vars });
+    } else this._call('script', 'turn_on', { entity_id: s.script });
+  }
+  _holdStart(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    this._holding = true;
+    this._held = false;
+    this._hint = 'Keep holding to turn everything off';
+    clearTimeout(this._hintTimer);
+    clearTimeout(this._holdTimer);
+    this._holdTimer = setTimeout(() => {
+      this._held = true;
+      this._holding = false;
+      this._hint = 'Turning everything off';
+      this._haptic('heavy');
+      if (this._offGen) {
+        this._lastGen = this._offGen.gen.id;
+        this._call('script', 'turn_on', { entity_id: this._offGen.script, variables: this._offGen.vars });
+      } else this._call('script', 'turn_on', { entity_id: this._config.all_off });
+      this._hintTimer = setTimeout(() => (this._hint = ''), 2200);
+    }, (Number(this._config.hold) || 0.9) * 1000);
+  }
+  _holdEnd() {
+    if (!this._holding) return;
+    clearTimeout(this._holdTimer);
+    this._holding = false;
+    if (!this._held) {
+      this._hint = 'Hold to turn everything off';
+      clearTimeout(this._hintTimer);
+      this._hintTimer = setTimeout(() => (this._hint = ''), 2200);
+    }
+  }
+  _holdKey(e) {
+    if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+      e.preventDefault();
+      this._holdStart({});
+    }
+  }
+
+  _sceneDown(s, e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    this._skipClick = false;
+    clearTimeout(this._sceneTimer);
+    this._sceneTimer = setTimeout(() => {
+      this._skipClick = Date.now();
+      this._preview = s;
+      this._haptic('medium');
+    }, 480);
+  }
+  _sceneUp() {
+    clearTimeout(this._sceneTimer);
+  }
+  _sceneClick(s) {
+    const held = this._skipClick && Date.now() - this._skipClick < 1200;
+    this._skipClick = false;
+    if (held || this._preview) return;
+    this._runScene(s);
+  }
+  _say(text) {
+    this._hint = text;
+    clearTimeout(this._hintTimer);
+    this._hintTimer = setTimeout(() => (this._hint = ''), 2600);
+  }
+  _usualDown(vol, e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    clearTimeout(this._usualTimer);
+    this._usualTimer = setTimeout(() => {
+      this._usual = vol;
+      if (this._config.usual_saved) {
+        const cur = (this._data && this._data.settings) || {};
+        this._data = { ...this._data, settings: { ...cur, theater: { ...(cur.theater || {}), usualVolume: vol } } };
+        saveData(this._hass, this._data);
+      }
+      try {
+        localStorage.setItem(USUAL_KEY, String(vol));
+      } catch (_) {}
+      this._haptic('medium');
+      this._say(`Saved ${vol} as your usual level`);
+    }, 650);
+  }
+  _usualUp() {
+    clearTimeout(this._usualTimer);
+  }
+  _seek(v) {
+    this._scrub = null;
+    this._seeked = { pos: v, t: Date.now() };
+    this._haptic();
+    this._call('media_player', 'media_seek', { entity_id: this._config.entities.player, seek_position: v });
+  }
+  _wake() {
+    this._wakeUntil = Date.now() + (Number(this._config.dark_wake) || 10) * 1000;
+  }
+
+  /* ---------- player ---------- */
+  _player(cmd) {
+    this._haptic();
+    this._call('media_player', cmd, { entity_id: this._config.entities.player });
+  }
+  _remote(cmd) {
+    this._haptic();
+    this._call('remote', 'send_command', { entity_id: this._config.entities.remote, command: cmd });
+  }
+  _skip(dir) {
+    if (this._st(this._config.entities.remote)) this._remote(dir > 0 ? 'skip_forward' : 'skip_backward');
+    else this._player(dir > 0 ? 'media_next_track' : 'media_previous_track');
+  }
+
+  /* ---------- render ---------- */
+  render() {
+    if (!this._hass) return nothing;
+    const c = this._config;
+    const e = c.entities;
+    const levels = c.lights.filter((l) => l.ids.some((id) => this._st(id))).map((l) => this._lightPct(l) / 100);
+    const house = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;
+    const missing = this._watched.filter((id) => !this._hass.states[id]);
+
+    return html`
+      <div class="root" style="--house:${house.toFixed(3)};--hold:${Number(c.hold) || 0.9}s;${c.dim && this._st('sun.sun')?.state === 'below_horizon' ? 'filter:brightness(.72);' : ''}" @pointerdown=${this._wake} @keydown=${this._wake}>
+        ${this._renderTop(missing)} ${this._renderStage()} ${this._renderScenes()}
+        <div class="side">${this._renderSound()}
+          <div class="rule"></div>
+          ${this._renderLights()}
+        </div>
+        ${this._renderEquip()} ${this._renderDark()}
+      </div>
+    `;
+  }
+
+  _renderDark() {
+    const c = this._config;
+    const p = this._st(c.entities.player);
+    const now = Date.now();
+    const playing = !!p && p.state === 'playing' && !!p.attributes.media_title;
+    const on =
+      c.dark_room !== false &&
+      playing &&
+      this._playSince > 0 &&
+      now - this._playSince >= (Number(c.dark_room_delay) || 60) * 1000 &&
+      now > this._wakeUntil &&
+      !this._preview;
+    let title = '';
+    let left = '';
+    let vol = '';
+    if (playing) {
+      const a = p.attributes;
+      title = a.media_title;
+      const dur = Number(a.media_duration) || 0;
+      if (dur) left = remaining(dur - this._position(p));
+      const r = this._st(c.entities.receiver);
+      if (this._isOn(r) && r.attributes.volume_level != null) {
+        const v = Math.round(r.attributes.volume_level * 200) / 2;
+        vol = r.attributes.is_volume_muted ? 'Muted' : `Volume ${Number.isInteger(v) ? v : v.toFixed(1)}`;
+      }
+    }
+    return html`
+      <div
+        class="dark ${on ? 'on' : ''}"
+        aria-hidden=${on ? 'false' : 'true'}
+        @pointerdown=${(e) => {
+          e.stopPropagation();
+          this._wake();
+          this.requestUpdate();
+        }}
+      >
+        <div class="dark-main">
+          <p class="dark-title">${title}</p>
+          <p class="dark-left">${left}</p>
+        </div>
+        <div class="dark-foot"><span>${vol}</span><span>Touch for controls</span></div>
+      </div>
+    `;
+  }
+
+  _position(p) {
+    const a = p.attributes;
+    const dur = Number(a.media_duration) || 0;
+    const sk = this._seeked;
+    let pos;
+    if (sk && Date.now() - sk.t < 3000) {
+      pos = sk.pos + (p.state === 'playing' ? (Date.now() - sk.t) / 1000 : 0);
+    } else {
+      pos = Number(a.media_position) || 0;
+      if (p.state === 'playing' && a.media_position_updated_at) {
+        pos += (Date.now() - new Date(a.media_position_updated_at).getTime()) / 1000;
+      }
+    }
+    return Math.max(0, dur ? Math.min(dur, pos) : pos);
+  }
+
+  _renderTop(missing) {
+    const c = this._config;
+    const mode = this._st(c.entities.mode);
+    const modeName = mode && this._up(mode) ? mode.state : '';
+    const live = modeName && modeName !== c.off_mode;
+    const now = c.clock === 'off' ? '' : new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: c.clock !== '24' });
+    return html`
+      <header class="top">
+        <div class="brand">
+          <h1>${c.title}</h1>
+          ${modeName ? html`<span class="mode">${live ? html`<i></i>` : nothing}${modeName}</span>` : nothing}
+        </div>
+        ${missing.length || this._needSetup ? this._renderSetup(missing) : nothing}
+        <div class="top-right">
+          <span class="hint ${this._hint ? 'show' : ''}" role="status">${this._hint}</span>
+          <span class="clock">${now}</span>
+          <button
+            class="hold ${this._holding ? 'holding' : ''}"
+            aria-label="Turn everything off. Press and hold."
+            @pointerdown=${this._holdStart}
+            @pointerup=${this._holdEnd}
+            @pointerleave=${this._holdEnd}
+            @pointercancel=${this._holdEnd}
+            @keydown=${this._holdKey}
+            @keyup=${this._holdEnd}
+            @contextmenu=${(ev) => ev.preventDefault()}
+          >
+            <svg class="ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22.5"></circle></svg>
+            ${icons.power(22)}
+          </button>
+        </div>
+      </header>
+    `;
+  }
+
+  _renderStage() {
+    const c = this._config;
+    const e = c.entities;
+    const p = this._st(e.player);
+    const proj = this._st(e.projector);
+    const recv = this._st(e.receiver);
+    const hasRemote = !!this._st(e.remote);
+    const live = p && LIVE.includes(p.state) && !!p.attributes.media_title;
+    const theaterOff = !this._isOn(proj) && !this._isOn(recv);
+    const playing = p && p.state === 'playing';
+    const pic = live && c.show_art !== false && p.attributes.entity_picture;
+    const picUrl = this._art.get(pic ? (this._hass.hassUrl ? this._hass.hassUrl(pic) : pic) : '');
+    const view = this._view === 'remote' && hasRemote ? 'remote' : 'playing';
+
+    let body;
+    if (view === 'remote') {
+      body = html`
+        <div class="remote">
+          <div class="pad" role="group" aria-label="Direction pad">
+            <span></span>
+            <button aria-label="Up" @click=${() => this._remote('up')}>${icons.up(30)}</button>
+            <span></span>
+            <button aria-label="Left" @click=${() => this._remote('left')}>${icons.left(30)}</button>
+            <button class="select" @click=${() => this._remote('select')}>Select</button>
+            <button aria-label="Right" @click=${() => this._remote('right')}>${icons.right(30)}</button>
+            <span></span>
+            <button aria-label="Down" @click=${() => this._remote('down')}>${icons.down(30)}</button>
+            <span></span>
+          </div>
+          <div class="remote-keys">
+            <button class="key" @click=${() => this._remote('menu')}>${icons.back(20)}Back</button>
+            <button class="key" @click=${() => this._player('media_play_pause')}>
+              ${playing ? icons.pause(20) : icons.play(20)}${playing ? 'Pause' : 'Play'}
+            </button>
+            <button class="key" @click=${() => this._remote('home')}>${icons.tv(20)}Home</button>
+          </div>
+        </div>
+      `;
+    } else if (live) {
+      const a = p.attributes;
+      const dur = Number(a.media_duration) || 0;
+      const real = this._position(p);
+      const pos = this._scrub ?? real;
+      const left = Math.max(0, dur - pos);
+      const sub = a.media_series_title || a.media_artist || '';
+      let ends = '';
+      if (dur && playing && c.show_ends !== false) {
+        ends = `Ends at ${new Date(Date.now() + left * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: c.clock !== '24' })}`;
+      } else if (p.state === 'paused') ends = 'Paused';
+      body = html`
+        <div class="np">
+          ${picUrl ? html`<div class="art"><img src=${picUrl} alt="" /></div>` : nothing}
+          <div class="np-text">
+            <h2 class="title">${a.media_title}</h2>
+            ${sub ? html`<p class="sub">${sub}</p>` : nothing}
+            ${ends ? html`<p class="ends">${ends}</p>` : nothing}
+          </div>
+        </div>
+        ${dur
+          ? html`<div class="progress">
+              <span>${clock(pos)}</span>
+              <theater-control-slider
+                thin
+                class="scrub"
+                label="Playback position. Drag to jump."
+                value-text=${clock(pos)}
+                .min=${0}
+                .max=${Math.round(dur)}
+                .step=${1}
+                .value=${Math.round(real)}
+                @slide=${(ev) => (this._scrub = ev.detail.value)}
+                @commit=${(ev) => this._seek(ev.detail.value)}
+              ></theater-control-slider>
+              <span>-${clock(left)}</span>
+            </div>`
+          : nothing}
+        <div class="transport">
+          <button class="round" aria-label="Back 10 seconds" @click=${() => this._skip(-1)}>${icons.back10(28)}</button>
+          <button class="round primary" aria-label=${playing ? 'Pause' : 'Play'} @click=${() => this._player('media_play_pause')}>
+            ${playing ? icons.pause(32) : icons.play(32)}
+          </button>
+          <button class="round" aria-label="Forward 10 seconds" @click=${() => this._skip(1)}>${icons.fwd10(28)}</button>
+        </div>
+      `;
+    } else {
+      const first = c.scenes[0];
+      body = html`
+        <div class="idle">
+          <h2 class="title">${theaterOff ? 'The theater is off' : 'Nothing playing'}</h2>
+          <p>
+            ${theaterOff
+              ? 'Start a scene and the projector, sound and lights set themselves.'
+              : !p
+              ? 'The Apple TV is not linked yet.'
+              : 'Pick something on the Apple TV and it shows up here.'}
+          </p>
+          ${theaterOff && first ? html`<button class="cta" @click=${() => this._runScene(first)}>Start ${first.name}</button>` : nothing}
+        </div>
+      `;
+    }
+
+    return html`
+      <section class="stage" aria-label="Now playing">
+        <div class="spill ${picUrl && view === 'playing' ? 'on' : ''}" style=${picUrl ? `background-image:url("${picUrl}")` : ''}></div>
+        <div class="scrim"></div>
+        <div class="stage-top">
+          <span class="app">${live ? p.attributes.app_name || 'Apple TV' : ''}</span>
+          ${hasRemote
+            ? html`<div class="seg" role="group" aria-label="Stage view">
+                <button aria-pressed=${view === 'playing'} @click=${() => (this._view = 'playing')}>Now playing</button>
+                <button aria-pressed=${view === 'remote'} @click=${() => (this._view = 'remote')}>Remote</button>
+              </div>`
+            : nothing}
+        </div>
+        ${body}
+      </section>
+    `;
+  }
+
+  _renderScenes() {
+    const c = this._config;
+    const mode = this._st(c.entities.mode);
+    const pv = this._preview;
+    return html`
+      <section class="scenes" aria-label="Scenes">
+        ${c.scenes.map((s) => {
+          const st = this._st(s.script);
+          const running = s.gen ? (st && st.state === 'on' && this._lastGen === s.gen.id) || this._starting === s.gen.id : (st && st.state === 'on') || this._starting === s.script;
+          const on = !!mode && !!s.mode && mode.state === s.mode;
+          return html`
+            <button
+              class="scene ${on ? 'on' : ''} ${running ? 'running' : ''}"
+              aria-pressed=${on}
+              ?disabled=${!st}
+              @pointerdown=${(e) => this._sceneDown(s, e)}
+              @pointerup=${this._sceneUp}
+              @pointerleave=${this._sceneUp}
+              @pointercancel=${this._sceneUp}
+              @contextmenu=${(e) => e.preventDefault()}
+              @click=${() => this._sceneClick(s)}
+            >
+              <span class="ico">${(icons[s.icon] || icons.film)(24)}</span>
+              <span class="txt"><b>${s.name}</b><small>${running ? 'Starting' : s.detail || ''}</small></span>
+            </button>
+          `;
+        })}
+        ${pv
+          ? html`
+              <div class="veil" @pointerdown=${(e) => { e.stopPropagation(); this._preview = null; }}></div>
+              <div class="preview at-${Math.min(2, Math.max(0, c.scenes.indexOf(pv)))}${c.scenes.indexOf(pv) === c.scenes.length - 1 && c.scenes.length > 1 ? ' at-end' : ''}" role="dialog" aria-label=${`What ${pv.name} does`}>
+                <p class="preview-title">${pv.name} will set</p>
+                ${pv.changes && pv.changes.length
+                  ? html`<ul>${pv.changes.map((t) => html`<li>${t}</li>`)}</ul>`
+                  : html`<p class="preview-none">${pv.detail || 'No details listed for this scene.'}</p>`}
+                <div class="preview-actions">
+                  <button class="key" @click=${() => (this._preview = null)}>Cancel</button>
+                  <button class="key go" @click=${() => { const s = pv; this._preview = null; this._runScene(s); }}>Run ${pv.name}</button>
+                </div>
+              </div>
+            `
+          : nothing}
+      </section>
+    `;
+  }
+
+  _renderSound() {
+    const c = this._config;
+    const r = this._st(c.entities.receiver);
+    const on = this._isOn(r);
+    const a = (r && r.attributes) || {};
+    const actual = a.volume_level != null ? Math.round(a.volume_level * 200) / 2 : 0;
+    const vol = this._optGet('vol', actual);
+    const muted = !!a.is_volume_muted;
+    const max = Math.max(c.max_volume, Math.ceil(actual));
+    const fmt = on && c.show_badge !== false ? soundFormat(a) : null;
+    const usual = c.usual_saved ? Number(c.usual_volume) || 0 : this._usual ?? (Number(c.usual_volume) || 0);
+    const shown = Number.isInteger(vol) ? String(vol) : vol.toFixed(1);
+    return html`
+      <section class="sound" aria-label="Sound">
+        <div class="head">
+          <span class="label">Volume</span>
+          ${!r || !on
+            ? html`<span class="readout">${!r ? 'Not linked' : 'Receiver is off'}</span>`
+            : fmt
+            ? html`<span class="badge ${fmt.lit ? 'lit' : ''}" title=${fmt.lit ? 'The receiver reports it is decoding this format' : 'Sound mode'}>${fmt.name}</span>`
+            : nothing}
+        </div>
+        <div class="vol-row">
+          <button
+            class="num ${!on || muted ? 'quiet' : ''}"
+            aria-label=${on ? `Volume ${shown}. Press and hold to save as your usual level.` : 'Receiver is off'}
+            ?disabled=${!on}
+            @pointerdown=${(e) => this._usualDown(vol, e)}
+            @pointerup=${this._usualUp}
+            @pointerleave=${this._usualUp}
+            @pointercancel=${this._usualUp}
+            @contextmenu=${(e) => e.preventDefault()}
+          >
+            ${on ? shown : 'Off'}
+          </button>
+          <button
+            class="toggle screen"
+            aria-label="Mute"
+            aria-pressed=${muted}
+            ?disabled=${!on}
+            @click=${() => {
+              this._haptic();
+              this._call('media_player', 'volume_mute', { entity_id: c.entities.receiver, is_volume_muted: !muted });
+            }}
+          >
+            ${muted ? icons.mute(24) : icons.volume(24)}
+          </button>
+        </div>
+        <div class="ribbon">
+          <button class="step" aria-label="Volume down" ?disabled=${!on} @click=${() => this._nudgeVolume(-1, vol)}>${icons.minus(22)}</button>
+          <theater-control-slider
+            relative
+            label="Volume"
+            style="--tcs-tick-gap:${(100 / (max / 2)).toFixed(4)}%"
+            .min=${0}
+            .max=${max}
+            .step=${0.5}
+            .value=${on ? vol : 0}
+            .disabled=${!on}
+            @slide=${(ev) => this._setVolume(ev.detail.value, false)}
+            @commit=${(ev) => this._setVolume(ev.detail.value, true)}
+          >
+            ${on && usual > 0 && usual <= max ? html`<i class="usual" style="left:${((usual / max) * 100).toFixed(2)}%"></i>` : nothing}
+          </theater-control-slider>
+          <button class="step" aria-label="Volume up" ?disabled=${!on} @click=${() => this._nudgeVolume(1, vol)}>${icons.plus(22)}</button>
+        </div>
+        ${c.sources.length
+          ? html`<div class="seg sources" role="group" aria-label="Source">
+              ${c.sources.map(
+                (s) => html`<button
+                  aria-pressed=${on && a.source === s.source}
+                  ?disabled=${!on}
+                  @click=${() => {
+                    this._haptic();
+                    this._call('media_player', 'select_source', { entity_id: c.entities.receiver, source: s.source });
+                  }}
+                >
+                  ${s.name}
+                </button>`
+              )}
+            </div>`
+          : nothing}
+      </section>
+    `;
+  }
+
+  _renderPlan(byRole) {
+    const room = this._config.room;
+    const projOn = this._isOn(this._st(this._config.entities.projector));
+    const lamp = (lvl) => (lvl > 0 ? `rgba(255,184,102,${(0.45 + 0.55 * lvl).toFixed(2)})` : 'rgba(238,234,228,0.2)');
+    const glow = (lvl) => (lvl > 0 ? 0.12 + Math.sqrt(lvl) * 0.5 : 0).toFixed(2);
+    const rows = Math.max(1, Number(room.ceiling_rows) || 1);
+    const ceil = byRole.ceiling ?? 0;
+    const sc = byRole.sconces ?? 0;
+    const en = byRole.entry ?? 0;
+    const spread = (n, a, b) => Array.from({ length: n }, (_, i) => (n === 1 ? (a + b) / 2 : a + (i * (b - a)) / (n - 1)));
+    const dots = [];
+    spread(rows, 46, 132).forEach((y) => [34, 58, 82, 106].forEach((x) => dots.push([x, y])));
+    const left = spread(Math.max(0, Number(room.sconces_left) || 0), 42, 138);
+    const right = spread(Math.max(0, Number(room.sconces_right) || 0), 52, 112);
+    return svg`
+      <svg class="plan" viewBox="0 0 140 184" role="img" aria-label="Room plan showing which lights are on">
+        <defs>
+          <radialGradient id="tcc-lamp"><stop offset="0" stop-color="#ffb866" stop-opacity="0.6"/><stop offset="1" stop-color="#ffb866" stop-opacity="0"/></radialGradient>
+          <radialGradient id="tcc-screen"><stop offset="0" stop-color="#dde6fa" stop-opacity="0.55"/><stop offset="1" stop-color="#dde6fa" stop-opacity="0"/></radialGradient>
+        </defs>
+        <path d="M94 176H7V7h126v169h-11" fill="none" stroke="rgba(238,234,228,0.26)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+        ${projOn ? svg`<ellipse cx="70" cy="18" rx="50" ry="22" fill="url(#tcc-screen)"/>` : nothing}
+        <path d="M32 15h76" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,0.3)'} stroke-width="2.6" stroke-linecap="round"/>
+        <rect x="42" y="150" width="56" height="15" rx="4" fill="none" stroke="rgba(238,234,228,0.2)" stroke-width="1.2"/>
+        ${dots.map(([x, y]) => svg`<circle cx=${x} cy=${y} r="19" fill="url(#tcc-lamp)" opacity=${glow(ceil)}/>`)}
+        ${dots.map(([x, y]) => svg`<circle cx=${x} cy=${y} r="2.4" fill=${lamp(ceil)}/>`)}
+        ${left.map((y) => svg`<circle cx="11" cy=${y} r="19" fill="url(#tcc-lamp)" opacity=${glow(sc)}/><rect x="9" y=${y - 5} width="3.4" height="10" rx="1.2" fill=${lamp(sc)}/>`)}
+        ${right.map((y) => svg`<circle cx="129" cy=${y} r="19" fill="url(#tcc-lamp)" opacity=${glow(sc)}/><rect x="127.6" y=${y - 5} width="3.4" height="10" rx="1.2" fill=${lamp(sc)}/>`)}
+        ${[88, 127].map((x) => svg`<circle cx=${x} cy="173" r="17" fill="url(#tcc-lamp)" opacity=${glow(en)}/><rect x=${x - 5} y="171" width="10" height="3.4" rx="1.2" fill=${lamp(en)}/>`)}
+      </svg>
+    `;
+  }
+
+  _renderLights() {
+    const c = this._config;
+    const byRole = {};
+    const pcts = c.lights.map((l) => {
+      const pct = this._lightPct(l);
+      if (l.role) byRole[l.role] = pct / 100;
+      return pct;
+    });
+    const followId = this._followAuto || c.entities.follow;
+    const follow = this._st(followId);
+    const followOn = !!follow && follow.state === 'on';
+    return html`
+      <section class="lights" aria-label="Lights">
+        <div class="head">
+          <span class="label">Lights</span>
+          <div class="chips" role="group" aria-label="Light presets">
+            ${c.light_presets.map((p) => {
+              const match = c.lights.every((l, i) => p.levels?.[l.role] == null || p.levels[l.role] === pcts[i]);
+              return html`<button class="chip" aria-pressed=${match} @click=${() => this._applyPreset(p)}>${p.name}</button>`;
+            })}
+          </div>
+        </div>
+        <div class="lights-body">
+          ${this._renderPlan(byRole)}
+          <div class="bars">
+            ${c.lights.map((l, i) => {
+              const s = l.ids.map((id) => this._st(id)).find(Boolean);
+              const ok = l.ids.some((id) => this._up(this._st(id)));
+              const pct = pcts[i];
+              return html`
+                <div class="bar-row">
+                  <theater-control-slider
+                    label=${`${l.name} brightness`}
+                    value-text=${`${pct}%`}
+                    .min=${0}
+                    .max=${100}
+                    .step=${1}
+                    .value=${pct}
+                    .disabled=${!ok}
+                    @slide=${(ev) => this._setLight(l, ev.detail.value, false)}
+                    @commit=${(ev) => this._setLight(l, ev.detail.value, true)}
+                  >
+                    <div class="bar-label ${pct > 0 ? 'lit' : ''}"><span>${l.name}</span><span>${!s ? 'Not linked' : !ok ? 'Offline' : pct > 0 ? `${pct}%` : 'Off'}</span></div>
+                  </theater-control-slider>
+                  <button class="toggle lamp" aria-label=${`${l.name} on or off`} aria-pressed=${pct > 0} ?disabled=${!ok} @click=${() => this._toggleLight(l)}>
+                    ${icons.bulb(22)}
+                  </button>
+                </div>
+              `;
+            })}
+          </div>
+        </div>
+        <div class="follow">
+          <div><b>Follow the movie</b><small>Dim on play, raise on pause</small></div>
+          <button
+            class="switch"
+            role="switch"
+            aria-label="Follow the movie"
+            aria-checked=${followOn}
+            ?disabled=${!follow}
+            @click=${() => {
+              this._haptic();
+              this._call(followId.split('.')[0], 'toggle', { entity_id: followId });
+            }}
+          ></button>
+        </div>
+      </section>
+    `;
+  }
+
+  _renderEquip() {
+    const e = this._config.entities;
+    const device = (id, name, icon) => {
+      const s = this._st(id);
+      const on = this._isOn(s);
+      return html`
+        <div class="device ${on ? 'is-on' : ''}">
+          <span class="dico">${icon(26)}</span>
+          <span class="txt"><b>${name}</b><small>${!s ? 'Not linked' : !this._up(s) ? 'Offline' : on ? 'On' : 'Off'}</small></span>
+          <button
+            class="switch"
+            role="switch"
+            aria-label=${name}
+            aria-checked=${on}
+            ?disabled=${!s}
+            @click=${() => {
+              this._haptic('medium');
+              this._call('media_player', on ? 'turn_off' : 'turn_on', { entity_id: id });
+            }}
+          ></button>
+        </div>
+      `;
+    };
+    return html`
+      <section class="equip" aria-label="Equipment">
+        ${device(e.projector, 'Projector', icons.projector)} ${device(e.receiver, 'Receiver', icons.receiver)}
+      </section>
+    `;
+  }
+
+  _renderSetup(missing) {
+    if (this._needSetup) {
+      return html`
+        <details class="setup">
+          <summary>Set up needed</summary>
+          <div class="setup-panel">
+            <p>Open the Settings tab, go to System, and tap Set up. Then choose your devices under Devices and Lighting.</p>
+          </div>
+        </details>
+      `;
+    }
+    return html`
+      <details class="setup">
+        <summary>${missing.length} not linked</summary>
+        <div class="setup-panel">
+          <p>These were not found in Home Assistant. Choose the right ones in the Settings tab, under Devices and Lighting.</p>
+          <ul>
+            ${missing.map((id) => html`<li><code>${id}</code></li>`)}
+          </ul>
+        </div>
+      </details>
+    `;
+  }
+}
+
+if (!customElements.get('theater-control-card')) {
+  customElements.define('theater-control-card', TheaterControlCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: 'theater-control-card',
+    name: 'Theater Control',
+    description: 'One-screen control for a home theater: scenes, now playing, sound, lights and equipment.',
+    preview: false,
+  });
+  console.info(`%c THEATER CONTROL %c ${VERSION} `, 'background:#47101b;color:#eeeae4', 'background:#eeeae4;color:#0a0a0a');
+}

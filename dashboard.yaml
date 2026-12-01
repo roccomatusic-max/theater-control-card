@@ -1,0 +1,28 @@
+# Theater Control dashboard. Paste into a new dashboard's Raw configuration editor, once.
+# There are no device names here. Choose your devices in the Settings tab.
+title: Theater
+views:
+  - title: Theater
+    path: theater
+    icon: mdi:theater
+    type: panel
+    cards:
+      - type: custom:theater-control-card
+  - title: Lighting
+    path: lighting
+    icon: mdi:lightbulb-group
+    type: panel
+    cards:
+      - type: custom:theater-lighting-card
+  - title: Basement
+    path: basement
+    icon: mdi:speaker-multiple
+    type: panel
+    cards:
+      - type: custom:theater-basement-card
+  - title: Settings
+    path: settings
+    icon: mdi:cog
+    type: panel
+    cards:
+      - type: custom:theater-settings-card
