@@ -76,6 +76,8 @@ export const SET_DEFAULTS = {
   },
   shortcuts: {
     nowPlaying: false,
+    live: false,
+    liveUrl: '',
     leave: false,
     people: [],
     tags: [],

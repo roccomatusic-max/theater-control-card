@@ -185,6 +185,37 @@ export function buildExtras(st, hass) {
       on('stop', say(ph, 'clear_notification', { tag: 'tcc-now' }))
     );
   }
+  if (SC.live && ph.length) {
+    const p = E.player;
+    const title = `state_attr('${p}', 'media_title') or 'Playing'`;
+    const dur = `(state_attr('${p}', 'media_duration') or 0)`;
+    const pos = `(state_attr('${p}', 'media_position') or 0)`;
+    const base = { tag: 'tcc-live', live_update: true, notification_icon: 'mdi:theater', notification_icon_color: '#B0263F', progress_bar_color: '#FFB866', ...(SC.liveUrl ? { url: SC.liveUrl } : {}) };
+    const bar = { progress: `{{ ${pos} | int }}`, progress_max: `{{ ${dur} | int }}` };
+    const playing = [
+      { condition: 'state', entity_id: p, state: 'playing' },
+      {
+        choose: [
+          {
+            conditions: [tmpl(`{{ ${dur} | int > 0 }}`)],
+            sequence: say(ph, `{{ ${title} }}`, { ...base, ...bar, critical_text: 'Playing', chronometer: true, when: `{{ (as_timestamp(state_attr('${p}', 'media_position_updated_at'), as_timestamp(now())) + ${dur} - ${pos}) | int }}` }),
+          },
+        ],
+        default: say(ph, `{{ ${title} }}`, { ...base, critical_text: 'Playing' }),
+      },
+    ];
+    triggers.push(
+      { trigger: 'state', entity_id: p, to: 'playing', for: { seconds: 3 }, id: 'live_on' },
+      { trigger: 'state', entity_id: p, attribute: 'media_title', id: 'live_on' },
+      { trigger: 'state', entity_id: p, to: 'paused', for: { seconds: 2 }, id: 'live_pause' },
+      { trigger: 'state', entity_id: p, to: ['idle', 'standby', 'off', 'unavailable'], for: { seconds: 20 }, id: 'live_off' }
+    );
+    choose.push(
+      on('live_on', playing),
+      on('live_pause', say(ph, `Paused: {{ ${title} }}`, { ...base, ...bar, critical_text: 'Paused', silent: true })),
+      on('live_off', say(ph, 'clear_notification', { tag: 'tcc-live' }))
+    );
+  }
   if (SC.leave) {
     SC.people.forEach((p, i) => {
       const svc = personPhone(hass, p);

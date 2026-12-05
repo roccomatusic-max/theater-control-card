@@ -10,7 +10,7 @@ import { Notes, noteCss } from './notes.js';
 import { settingsOf, sceneVars, sceneDetail, sceneChanges } from './settings-model.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 
 const DEFAULTS = {
   title: 'Theater',

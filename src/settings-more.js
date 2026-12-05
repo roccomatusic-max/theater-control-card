@@ -3,6 +3,7 @@ import { ACTS, phones, phoneName, notesHere, setNotesHere } from './notes.js';
 import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION } from './parts.js';
 
 export const CHANGELOG = [
+  ['1.6', 'A Live Activity on the iPhone lock screen while a movie plays.'],
   ['1.5', 'Notes between the house and the theater, with answers. Shortcuts for Siri, the lock screen, tap tags and a wall button. Search in Settings, with undo for recent changes. A health page, a support snapshot and phone alerts.'],
   ['1.4', 'One-tap Set up with no files to upload. Artwork now retries until it loads.'],
   ['1.3', 'The Settings tab: devices, scenes, lighting, rooms, backup and guest lock.'],
@@ -17,7 +18,7 @@ const LABELS = {
   'lighting.columns': 'Ceiling lights', 'lighting.wall': 'Wall sconces', 'lighting.entry': 'Entry sconces', 'lighting.custom': 'Light groups', 'lighting.screenSide': 'Screen side off', 'lighting.matchStrength': 'Match the movie strength', 'lighting.follow': 'Follow the movie levels', 'lighting.colors': 'Preset colors',
   'basement.rooms': 'Rooms', 'basement.muteSkip': 'Mute all rooms', 'lock.settings': 'Guest lock',
   'messages.toTheater': 'Quick messages', 'messages.replies': 'Reply buttons', 'messages.house': 'Messages to the house', 'messages.houseReplies': 'Answers from the house', 'messages.phones': 'Phones', 'messages.notifyAnswers': 'Answers as notifications', 'messages.sayHouse': 'Say house messages out loud', 'messages.houseSpeakers': 'House speakers', 'messages.theaterSpeaker': 'Theater speaker', 'messages.tts': 'Voice', 'messages.dnd': 'Hold notes during a movie', 'messages.allow': 'Always let through', 'messages.doorbell': 'Doorbell',
-  'shortcuts.nowPlaying': 'Controls in a notification', 'shortcuts.leave': 'Ask before I leave it on', 'shortcuts.people': 'People to ask', 'shortcuts.tags': 'Tap tags', 'shortcuts.button': 'Wall button',
+  'shortcuts.nowPlaying': 'Controls in a notification', 'shortcuts.live': 'Live Activity', 'shortcuts.liveUrl': 'Live Activity link', 'shortcuts.leave': 'Ask before I leave it on', 'shortcuts.people': 'People to ask', 'shortcuts.tags': 'Tap tags', 'shortcuts.button': 'Wall button',
   'health.alert': 'Alert my phone', 'health.wait': 'Wait before alerting',
 };
 const SEC_NAME = { devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Messages', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health' };
@@ -30,7 +31,7 @@ const INDEX = [
   ['Ceiling', 'Ceiling lights and their layout', 'lighting'], ['Follow the movie', 'Light levels when playing and paused', 'lighting'], ['Match the movie', 'Color strength from the artwork', 'lighting'], ['Preset colors', '', 'lighting'], ['Saved looks', '', 'lighting'], ['Screen side off', 'Lights nearest the screen', 'lighting'],
   ['Rooms', 'Audio zones, TVs and volume limits', 'basement'], ['Rooms included', 'Mute all', 'basement'],
   ['Quick messages to the theater', 'Notes from upstairs', 'messages'], ['Hold notes during a movie', 'Do not disturb', 'messages'], ['Goes to', 'Phones that get notifications', 'messages'], ['Doorbell', '', 'messages'], ['History', 'Notes sent and received', 'messages'], ['Voice', 'Speaking messages out loud', 'messages'],
-  ['Siri', 'Voice shortcuts', 'shortcuts'], ['Lock-screen buttons', 'Widgets on your phone', 'shortcuts'], ['Controls in a notification', '', 'shortcuts'], ['Ask before I leave it on', 'Leaving home', 'shortcuts'], ['Tap tags', 'NFC stickers', 'shortcuts'], ['Wall button', '', 'shortcuts'],
+  ['Siri', 'Voice shortcuts', 'shortcuts'], ['Lock-screen buttons', 'Widgets on your phone', 'shortcuts'], ['Controls in a notification', '', 'shortcuts'], ['Live Activity on the lock screen', 'Dynamic Island, now playing on your iPhone', 'shortcuts'], ['Ask before I leave it on', 'Leaving home', 'shortcuts'], ['Tap tags', 'NFC stickers', 'shortcuts'], ['Wall button', '', 'shortcuts'],
   ['Fade to dim red during a movie', 'Dark-room mode', 'display'], ['Title on the home screen', 'Name', 'display'], ['Clock', '12 or 24 hour', 'display'], ['Dim the screens after sunset', '', 'display'], ['Room plan style', 'Rings or dots', 'display'], ['Vibrate on tap', '', 'display'],
   ['Save all settings', 'Backup', 'system'], ['Restore', 'Bring a backup back', 'system'], ['Hold to open Settings', 'Guest lock', 'system'], ['Home Assistant parts', 'Set up, update, repair', 'system'], ['Reset', '', 'system'],
   ['Copy a support snapshot', 'Text to paste when something breaks', 'health'], ['Alert my phone', 'If a part stops answering', 'health'],
@@ -70,6 +71,14 @@ const HOWTO = {
     html`Press and hold an empty spot on your Home Screen or Lock Screen, then tap <b>Edit</b> or <b>Customize</b>.`,
     html`Add a widget, choose <b>Home Assistant</b>, and pick the widget you just made.`,
     html`Tap <b>Done</b>. The exact wording changes a little between iPhone versions.`,
+  ]],
+  live: ['Allow Live Activities on your iPhone', [
+    html`This needs iOS 17.2 or later and Home Assistant 2026.7 or later.`,
+    html`On your iPhone, open the <b>Settings</b> app (the grey gear, not Home Assistant).`,
+    html`Scroll down and tap <b>Apps</b>, then tap <b>Home Assistant</b>.`,
+    html`Tap <b>Live Activities</b> and switch on <b>Allow Live Activities</b>.`,
+    html`Open the <b>Home Assistant</b> app once and accept the privacy notice if it appears.`,
+    html`Back here, switch on <b>Live Activity on the lock screen</b> and tap <b>Save</b>. Start a movie and lock your phone.`,
   ]],
   tag: ['Make a tap tag', [
     html`Buy blank NFC stickers (often sold as "NTAG215"). They cost very little.`,
@@ -355,6 +364,7 @@ export function installMore(C) {
           'Phone',
           this._row('Lock-screen buttons', 'Pause, volume and lights up', how('widget')),
           this._row('Controls in a notification', M.phones.length ? 'Appears on the chosen phones while a movie plays' : 'Choose phones in Messages first', this._sw(S.nowPlaying && M.phones.length > 0, () => set('nowPlaying')(!S.nowPlaying), 'Controls in a notification')),
+          this._row('Live Activity on the lock screen', M.phones.length ? 'The title and time left while a movie plays. iPhone only.' : 'Choose phones in Messages first', html`${how('live')}${this._sw(S.live && M.phones.length > 0, () => { const base = location.pathname.split('/')[1]; this._put('shortcuts', 'live', !S.live); if (base) this._put('shortcuts', 'liveUrl', `/${base}/theater`); }, 'Live Activity on the lock screen')}`),
           this._row('Ask before I leave it on', 'If someone leaves home and the projector is on', this._sw(S.leave, () => set('leave')(!S.leave), 'Ask before I leave it on')),
           this._row('People to ask', people.length ? people.join(', ') : 'Nobody chosen', html`<button class="val" @click=${() => this._pick({ title: 'Who should be asked?', crumb: 'Shortcuts', domains: ['person'], multi: true, noun: 'person', selected: S.people, done: set('people') })}>Choose</button>`)
         )}
