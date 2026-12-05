@@ -1,11 +1,12 @@
 # Theater Control
 
-Control screens for a home theater in Home Assistant. One card file gives you four tabs:
+Control screens for a home theater in Home Assistant. One card file gives you five tabs:
 
 - **Theater**: now playing, scenes, volume, lights and power.
 - **Lighting**: room plan, looks, groups and color for the theater lights.
 - **Basement**: audio rooms, TVs and music.
-- **Settings**: devices, scenes, lights, rooms and options. Nothing is typed into a file.
+- **Settings**: devices, scenes, lights, rooms, messages, shortcuts and health. Nothing is typed into a file.
+- **Message**: a phone-sized page anyone in the house can open to send the theater a note.
 
 ## Install with HACS
 
@@ -39,8 +40,22 @@ Your devices, scenes, rooms and looks are stored in Home Assistant, so updates n
 | Theater Control: run a scene | Settings, Automations and scenes, Scripts | Runs any scene from the Settings tab |
 | Theater Control: lights follow the movie | Settings, Automations and scenes, Automations | Dims on play, raises on pause |
 | Theater scene | Settings, Devices and services, Helpers | Remembers which scene is on |
+| Theater: Movie Night, and one per scene | Scripts | Lets Siri, widgets, the Apple Watch and tags run a scene |
+| Theater: Play or pause, Volume up, Volume down, Lights up | Scripts | Buttons for widgets and notifications |
+| Theater Control: messages, shortcuts and alerts | Automations | Notes, phone buttons, tap tags, the wall button and alerts |
+| Theater message, Theater reply, Theater messages | Helpers | Carry notes between the house and the theater |
 
 These are managed by the card. Changes made to them by hand are replaced at the next update.
+
+## Messages
+
+Anyone signed in to Home Assistant can open the **Message** tab and send the theater a note. It appears on whichever theater tab is open, with reply buttons. A message can also pause the movie and raise the lights, or be said out loud.
+
+From the **Basement** tab, **Message the house** sends a notification to the phones chosen under Settings, Messages, Goes to. Phones need the Home Assistant app.
+
+## Shortcuts
+
+Settings, Shortcuts covers Siri phrases, phone widgets, a now-playing notification with buttons, a prompt when someone leaves with the projector on, NFC tap tags and a wireless wall button. Each has a "Show me how" where a step happens on the phone.
 
 ## Working on the code
 
@@ -59,9 +74,11 @@ Open `preview/index.html` in a browser to try changes against demo devices.
 | `src/theater-control-card.js` | Theater tab |
 | `src/lighting-card.js` | Lighting tab |
 | `src/basement-card.js` | Basement tab |
-| `src/settings-card.js` | Settings tab |
+| `src/settings-card.js`, `src/settings-more.js` | Settings tab |
+| `src/message-card.js` | Message tab |
+| `src/notes.js` | Notes between the house and the theater |
 | `src/settings-model.js` | Every setting and its starting value |
-| `src/parts.js` | The script and rule that Set up installs |
+| `src/parts.js` | The scripts, rules and helpers that Set up installs |
 | `src/styles.js`, `src/extra.js` | Colors, type and layout |
 | `preview/mock.js` | The demo devices |
 

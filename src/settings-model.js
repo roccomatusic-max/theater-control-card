@@ -55,9 +55,36 @@ export const SET_DEFAULTS = {
     muteSkip: [],
   },
   lock: { settings: false },
+  messages: {
+    toTheater: [
+      { text: 'Turn it down', act: 'note' },
+      { text: "Dinner's ready", act: 'pause' },
+      { text: 'Come upstairs', act: 'note' },
+    ],
+    replies: ['OK', '5 minutes', 'After this scene'],
+    house: ['Movie starts in 5', 'Bring snacks', 'All done down here'],
+    houseReplies: ['On my way', 'In a minute'],
+    phones: [],
+    notifyAnswers: true,
+    sayHouse: false,
+    houseSpeakers: [],
+    theaterSpeaker: '',
+    tts: '',
+    dnd: true,
+    allow: ["Dinner's ready"],
+    doorbell: '',
+  },
+  shortcuts: {
+    nowPlaying: false,
+    leave: false,
+    people: [],
+    tags: [],
+    button: { entity: '', once: 'playpause', twice: 'lights', hold: 'scene:off' },
+  },
+  health: { alert: false, wait: 5 },
 };
 
-export const SECTIONS = ['display', 'theater', 'entities', 'lighting', 'scenes', 'basement', 'lock'];
+export const SECTIONS = ['display', 'theater', 'entities', 'lighting', 'scenes', 'basement', 'lock', 'messages', 'shortcuts', 'health'];
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 /* Saved settings laid over the defaults. Lists replace whole; groups of options merge key by key. */

@@ -1,0 +1,484 @@
+import { html, nothing } from 'lit';
+import { ACTS, phones, phoneName, notesHere, setNotesHere } from './notes.js';
+import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION } from './parts.js';
+
+export const CHANGELOG = [
+  ['1.5', 'Notes between the house and the theater, with answers. Shortcuts for Siri, the lock screen, tap tags and a wall button. Search in Settings, with undo for recent changes. A health page, a support snapshot and phone alerts.'],
+  ['1.4', 'One-tap Set up with no files to upload. Artwork now retries until it loads.'],
+  ['1.3', 'The Settings tab: devices, scenes, lighting, rooms, backup and guest lock.'],
+  ['1.2', 'Lighting and Basement tabs.'],
+  ['1.1', 'Scrubbing, scene previews, the usual-volume marker, the sound format badge and dark-room mode.'],
+];
+
+const LABELS = {
+  'theater.maxVolume': 'Maximum volume', 'theater.usualVolume': 'Usual volume', 'theater.step': 'Volume step', 'theater.hold': 'Power button hold time', 'theater.art': 'Show artwork', 'theater.ends': 'Show the end time', 'theater.badge': 'Sound format badge', 'theater.sources': 'Source buttons',
+  'display.title': 'Home screen title', 'display.dark': 'Dark-room mode', 'display.darkDelay': 'Dark-room start', 'display.darkWake': 'Dark-room controls time', 'display.clock': 'Clock', 'display.dim': 'Dim after sunset', 'display.plan': 'Room plan style', 'display.haptics': 'Vibrate on tap',
+  'entities.projector': 'Projector', 'entities.receiver': 'Receiver', 'entities.player': 'Apple TV', 'entities.remote': 'Apple TV remote', 'entities.music': 'Music player',
+  'lighting.columns': 'Ceiling lights', 'lighting.wall': 'Wall sconces', 'lighting.entry': 'Entry sconces', 'lighting.custom': 'Light groups', 'lighting.screenSide': 'Screen side off', 'lighting.matchStrength': 'Match the movie strength', 'lighting.follow': 'Follow the movie levels', 'lighting.colors': 'Preset colors',
+  'basement.rooms': 'Rooms', 'basement.muteSkip': 'Mute all rooms', 'lock.settings': 'Guest lock',
+  'messages.toTheater': 'Quick messages', 'messages.replies': 'Reply buttons', 'messages.house': 'Messages to the house', 'messages.houseReplies': 'Answers from the house', 'messages.phones': 'Phones', 'messages.notifyAnswers': 'Answers as notifications', 'messages.sayHouse': 'Say house messages out loud', 'messages.houseSpeakers': 'House speakers', 'messages.theaterSpeaker': 'Theater speaker', 'messages.tts': 'Voice', 'messages.dnd': 'Hold notes during a movie', 'messages.allow': 'Always let through', 'messages.doorbell': 'Doorbell',
+  'shortcuts.nowPlaying': 'Controls in a notification', 'shortcuts.leave': 'Ask before I leave it on', 'shortcuts.people': 'People to ask', 'shortcuts.tags': 'Tap tags', 'shortcuts.button': 'Wall button',
+  'health.alert': 'Alert my phone', 'health.wait': 'Wait before alerting',
+};
+const SEC_NAME = { devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Messages', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health' };
+const SEC_PAGE = { entities: 'devices', lock: 'system' };
+/* Things search can find that are not named after something you made yourself. */
+const INDEX = [
+  ['Projector', 'Which device is the projector', 'devices'], ['Receiver', 'Which device sets theater volume', 'devices'], ['Apple TV', 'Which device plays the movie', 'devices'], ['Music player', '', 'devices'],
+  ['Maximum level', 'Maximum volume. The slider stops here', 'theater'], ['Usual level', 'Usual volume. The small marker on the volume bar', 'theater'], ['Plus and minus step', 'Volume step', 'theater'], ['Hold time', 'Power button', 'theater'], ['Source buttons', 'Inputs on the home screen', 'theater'], ['Show artwork', 'Poster on the home screen', 'theater'], ['Show the end time', '', 'theater'], ['Show the sound format badge', 'Dolby Atmos, DTS', 'theater'],
+  ['Scenes', 'Movie Night, Gaming, Intermission, All Off', 'scenes'],
+  ['Ceiling', 'Ceiling lights and their layout', 'lighting'], ['Follow the movie', 'Light levels when playing and paused', 'lighting'], ['Match the movie', 'Color strength from the artwork', 'lighting'], ['Preset colors', '', 'lighting'], ['Saved looks', '', 'lighting'], ['Screen side off', 'Lights nearest the screen', 'lighting'],
+  ['Rooms', 'Audio zones, TVs and volume limits', 'basement'], ['Rooms included', 'Mute all', 'basement'],
+  ['Quick messages to the theater', 'Notes from upstairs', 'messages'], ['Hold notes during a movie', 'Do not disturb', 'messages'], ['Goes to', 'Phones that get notifications', 'messages'], ['Doorbell', '', 'messages'], ['History', 'Notes sent and received', 'messages'], ['Voice', 'Speaking messages out loud', 'messages'],
+  ['Siri', 'Voice shortcuts', 'shortcuts'], ['Lock-screen buttons', 'Widgets on your phone', 'shortcuts'], ['Controls in a notification', '', 'shortcuts'], ['Ask before I leave it on', 'Leaving home', 'shortcuts'], ['Tap tags', 'NFC stickers', 'shortcuts'], ['Wall button', '', 'shortcuts'],
+  ['Fade to dim red during a movie', 'Dark-room mode', 'display'], ['Title on the home screen', 'Name', 'display'], ['Clock', '12 or 24 hour', 'display'], ['Dim the screens after sunset', '', 'display'], ['Room plan style', 'Rings or dots', 'display'], ['Vibrate on tap', '', 'display'],
+  ['Save all settings', 'Backup', 'system'], ['Restore', 'Bring a backup back', 'system'], ['Hold to open Settings', 'Guest lock', 'system'], ['Home Assistant parts', 'Set up, update, repair', 'system'], ['Reset', '', 'system'],
+  ['Copy a support snapshot', 'Text to paste when something breaks', 'health'], ['Alert my phone', 'If a part stops answering', 'health'],
+];
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmt = (v) => (v === true ? 'On' : v === false ? 'Off' : v === '' || v == null ? 'none' : String(v));
+const simple = (v) => v == null || typeof v !== 'object';
+const hasIds = (a) => Array.isArray(a) && a.length > 0 && a.every((x) => x && typeof x === 'object' && x.id);
+const when = (t) => {
+  const d = new Date(t);
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+  const clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return days <= 0 ? `Today, ${clock}` : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long' });
+};
+const ago = (iso) => {
+  if (!iso) return '';
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  return s < 90 ? `${s} seconds ago` : s < 5400 ? `${Math.round(s / 60)} minutes ago` : s < 129600 ? `${Math.round(s / 3600)} hours ago` : `${Math.round(s / 86400)} days ago`;
+};
+
+const HOWTO = {
+  siri: ['Teach Siri a phrase', [
+    html`On your iPhone, open the <b>Shortcuts</b> app.`,
+    html`Tap <b>+</b> in the top right corner to start a new shortcut.`,
+    html`Tap <b>Add Action</b>, then type <b>Home Assistant</b> in the search box.`,
+    html`Tap <b>Run Script</b>, then choose the script named <b>Theater: Movie Night</b>.`,
+    html`Tap the name at the top of the screen, choose <b>Rename</b>, and type the words you want to say, such as <b>Movie night</b>.`,
+    html`Tap <b>Done</b>. Now say "Hey Siri, movie night".`,
+    html`Repeat for <b>Theater: All Off</b>, <b>Theater: Play or pause</b> and any other scene.`,
+  ]],
+  widget: ['Put buttons on your phone', [
+    html`On your iPhone, open the <b>Home Assistant</b> app.`,
+    html`Go to <b>Settings</b>, then <b>Companion app</b>, then <b>Widgets</b>, and tap <b>Create widget</b>.`,
+    html`Add <b>Theater: Play or pause</b>, <b>Theater: Volume down</b>, <b>Theater: Volume up</b> and <b>Theater: Lights up</b>, then save.`,
+    html`Press and hold an empty spot on your Home Screen or Lock Screen, then tap <b>Edit</b> or <b>Customize</b>.`,
+    html`Add a widget, choose <b>Home Assistant</b>, and pick the widget you just made.`,
+    html`Tap <b>Done</b>. The exact wording changes a little between iPhone versions.`,
+  ]],
+  tag: ['Make a tap tag', [
+    html`Buy blank NFC stickers (often sold as "NTAG215"). They cost very little.`,
+    html`On your iPhone, open the <b>Home Assistant</b> app.`,
+    html`Go to <b>Settings</b>, then <b>Tags</b>, then tap <b>Add tag</b>.`,
+    html`Type a name such as <b>Theater door</b> and tap <b>Create and write</b>.`,
+    html`Hold the top of your phone against the sticker until it confirms.`,
+    html`Come back to this page and tap <b>Add</b> under Tap tags. The new tag will be in the list.`,
+  ]],
+};
+
+export function installMore(C) {
+  const P = C.prototype;
+
+  /* ---------- recently changed ---------- */
+  P._diff = function (before, after) {
+    const out = [];
+    const t = Date.now();
+    const items = (sec, key, a, b) => {
+      const ids = new Set([...a.map((x) => x.id), ...b.map((x) => x.id)]);
+      ids.forEach((id) => {
+        const o = a.find((x) => x.id === id);
+        const n = b.find((x) => x.id === id);
+        if (same(o, n)) return;
+        let text = !o ? 'Added' : !n ? 'Removed' : 'Edited';
+        if (o && n && o.levels && n.levels) {
+          const names = { ceiling: 'Ceiling', wall: 'Wall sconces', entry: 'Entry sconces' };
+          const k = Object.keys(names).find((x) => o.levels[x] !== n.levels[x]);
+          if (k) text = `${names[k]} ${n.levels[k]}%, was ${o.levels[k]}%`;
+        }
+        if (o && n && o.limit !== n.limit) text = `Limit ${n.limit}, was ${o.limit}`;
+        out.push({ t, sec, key, id, label: (n || o).name || 'Item', text, old: o || null });
+      });
+    };
+    this._touched.forEach((sec) => {
+      const a = before[sec];
+      const b = after[sec];
+      if (a === undefined || same(a, b)) return;
+      if (Array.isArray(b)) return items(sec, null, a, b);
+      Object.keys(b).forEach((key) => {
+        if (same(a[key], b[key])) return;
+        if (hasIds(a[key]) || hasIds(b[key])) return items(sec, key, a[key] || [], b[key] || []);
+        out.push({ t, sec, key, label: LABELS[`${sec}.${key}`] || key, text: simple(b[key]) && simple(a[key]) ? `${fmt(b[key])}, was ${fmt(a[key])}` : 'Edited', old: clone(a[key] ?? null) });
+      });
+    });
+    return out;
+  };
+  P._undo = async function (ch) {
+    if (this._dirty) return this._say('Save or cancel your other changes first');
+    const d = this.d;
+    if (ch.id) {
+      const list = ch.key == null ? d[ch.sec] : d[ch.sec][ch.key] || [];
+      const next = ch.old ? (list.some((x) => x.id === ch.id) ? list.map((x) => (x.id === ch.id ? ch.old : x)) : [...list, ch.old]) : list.filter((x) => x.id !== ch.id);
+      this._put(ch.sec, ch.key, next);
+    } else this._put(ch.sec, ch.key, ch.old);
+    await this._save({ undo: ch });
+    this._say(`${ch.label} put back`);
+  };
+
+  /* ---------- search ---------- */
+  P._hits = function () {
+    const q = (this._q || '').trim().toLowerCase();
+    if (q.length < 2) return [];
+    const d = this.d;
+    const own = [
+      ...d.scenes.map((s) => [s.name, 'Scene', 'scenes', () => (this._scene = s.id)]),
+      ...d.basement.rooms.map((r) => [r.name, `Room, limit ${r.limit}`, 'basement']),
+      ...d.lighting.custom.map((g) => [g.name, 'Light group', 'lighting']),
+      ...(Array.isArray(this._data.looks) ? this._data.looks.map((l) => [l.name, 'Saved look', 'lighting']) : []),
+      ...d.lighting.colors.map((c) => [c.name, 'Preset color', 'lighting']),
+      ...d.messages.toTheater.map((m) => [m.text, 'Quick message', 'messages']),
+      ...Object.entries(d.entities).map(([k, id]) => [this._name(id), `Linked as ${LABELS[`entities.${k}`] || k}`, 'devices']),
+    ];
+    const match = ([a, b]) => `${a} ${b}`.toLowerCase().includes(q);
+    return { fixed: INDEX.filter(match), own: own.filter(match) };
+  };
+  P._go = function (sec, label, pre) {
+    this._q = '';
+    this._sec = sec;
+    this._sheet = null;
+    pre && pre();
+    if (sec === 'system' || sec === 'health') this._refreshParts();
+    this.updateComplete.then(() =>
+      requestAnimationFrame(() => {
+        const row = [...this.renderRoot.querySelectorAll('.sr')].find((r) => r.querySelector('.t b') && r.querySelector('.t b').textContent.trim() === label) || [...this.renderRoot.querySelectorAll('.ct')].find((r) => r.textContent.trim() === label);
+        if (!row) return;
+        row.scrollIntoView({ block: 'center' });
+        row.classList.remove('hit');
+        void row.offsetWidth;
+        row.classList.add('hit');
+      })
+    );
+  };
+  P._mark = function (text) {
+    const q = (this._q || '').trim();
+    const i = text.toLowerCase().indexOf(q.toLowerCase());
+    return i < 0 || !q ? text : html`${text.slice(0, i)}<mark>${text.slice(i, i + q.length)}</mark>${text.slice(i + q.length)}`;
+  };
+  P._p_search = function () {
+    const h = this._hits();
+    const res = ([label, desc, sec, pre]) => this._row(this._mark(label), desc, html`<span class="where">${SEC_NAME[sec]}</span><button class="val" @click=${() => this._go(sec, label, pre)}>Go</button>`);
+    const changes = this._data.changes || [];
+    const none = !Array.isArray(h) && !h.fixed.length && !h.own.length;
+    return html`<div class="cols">
+      <div class="stack">
+        ${Array.isArray(h)
+          ? this._card('', this._row('Type in the search box', 'It finds any option, and any scene, room, look, color or device by name'))
+          : none
+          ? this._card('', this._row('Nothing matches', 'Try a shorter word, such as "vol" or "sconce"'))
+          : html`${h.fixed.length ? this._card('Settings', ...h.fixed.map(res)) : nothing}${h.own.length ? this._card('Yours', ...h.own.map(res)) : nothing}`}
+      </div>
+      <div class="stack">
+        ${this._card(
+          'Recently changed',
+          ...(changes.length
+            ? changes.slice(0, 6).map((ch) => this._row(ch.label, `${ch.text}. ${when(ch.t)}`, html`<span class="where">${SEC_NAME[ch.sec]}</span><button class="val" @click=${() => this._undo(ch)}>Undo</button>`))
+            : [this._row('Nothing yet', 'Each change you save appears here, with a way to put it back')])
+        )}
+      </div>
+    </div>`;
+  };
+
+  /* ---------- generic sheets ---------- */
+  P._opts = function (o) {
+    this._sheet = { type: 'opts', ...o, sel: new Set(o.selected || []) };
+  };
+  P._list = function (title, items, done, hint = '', max = 6) {
+    this._sheet = { type: 'list', title, items: [...items], done, hint, max };
+  };
+  P._renderSheetMore = function (sh, wrap, close) {
+    if (sh.type === 'opts') {
+      const tap = (id) => {
+        if (!sh.multi) {
+          this._sheet = null;
+          return sh.done(id);
+        }
+        const sel = new Set(sh.sel);
+        sel.has(id) ? sel.delete(id) : sel.add(id);
+        this._sheet = { ...sh, sel };
+      };
+      return wrap(sh.title, html`<p class="sheet-title">${sh.title}</p>${sh.hint ? html`<p class="sub" style="margin-bottom:8px">${sh.hint}</p>` : nothing}
+        <div class="scroll">${sh.options.length ? sh.options.map(([id, name, desc]) => html`<div class="setrow"><span>${name}${desc ? html`<br /><small class="sub">${desc}</small>` : nothing}</span>
+          <button class="val ${sh.sel.has(id) ? 'go' : ''}" aria-pressed=${sh.sel.has(id)} @click=${() => tap(id)}>${sh.multi ? (sh.sel.has(id) ? 'Chosen' : 'Choose') : sh.sel.has(id) ? 'Current' : 'Choose'}</button></div>`) : html`<p class="sub">${sh.empty || 'Nothing to choose from yet.'}</p>`}</div>
+        <div class="btnrow"><button class="key" @click=${close}>Cancel</button>${sh.multi ? html`<button class="key go" @click=${() => { this._sheet = null; sh.done([...sh.sel]); }}>Use ${sh.sel.size || 'none'}</button>` : nothing}</div>`);
+    }
+    if (sh.type === 'list') {
+      const set = (items) => (this._sheet = { ...sh, items });
+      return wrap(sh.title, html`<p class="sheet-title">${sh.title}</p>${sh.hint ? html`<p class="sub">${sh.hint}</p>` : nothing}
+        ${sh.items.map((t, i) => html`<div class="listed"><input class="field" aria-label=${`Item ${i + 1}`} maxlength="40" .value=${t} @input=${(e) => (sh.items[i] = e.target.value)} />
+          <button class="val red" style="align-self:center" @click=${() => set(sh.items.filter((_, j) => j !== i))}>Remove</button></div>`)}
+        ${sh.items.length < sh.max ? html`<div class="listed"><button class="val" @click=${() => set([...sh.items, ''])}>Add another</button></div>` : nothing}
+        <div class="btnrow"><button class="key" @click=${close}>Cancel</button><button class="key go" @click=${() => { this._sheet = null; sh.done([...new Set(sh.items.map((x) => x.trim()).filter(Boolean))]); }}>Done</button></div>`);
+    }
+    if (sh.type === 'howto') {
+      const [title, steps] = HOWTO[sh.id];
+      return wrap(title, html`<p class="sheet-title">${title}</p><div class="scroll"><ol class="steps">${steps.map((s) => html`<li>${s}</li>`)}</ol></div>
+        <div class="btnrow"><button class="key go" @click=${close}>Done</button></div>`);
+    }
+    if (sh.type === 'log') {
+      const log = this._data.noteLog || [];
+      return wrap('History', html`<p class="sheet-title">Notes, newest first</p>
+        <div class="scroll">${log.length ? log.map((e) => html`<div class="setrow"><span>${e.t}<br /><small class="sub">${e.dir === 'out' ? `Sent to ${e.f}` : `From ${e.f || 'the house'}`}, ${when(e.n * 1000)}</small></span></div>`) : html`<p class="sub">No notes yet.</p>`}</div>
+        <div class="btnrow">${log.length ? html`<button class="key" @click=${() => this._saveData({ noteLog: [] })}>Clear</button>` : nothing}<button class="key go" @click=${close}>Done</button></div>`);
+    }
+    if (sh.type === 'news') {
+      return wrap("What's new", html`<p class="sheet-title">What's new</p>
+        <div class="scroll">${CHANGELOG.map(([v, t]) => html`<div class="setrow"><span><b style="font-weight:600">Version ${v}</b><br /><small class="sub">${t}</small></span></div>`)}</div>
+        <div class="btnrow"><button class="key go" @click=${close}>Done</button></div>`);
+    }
+    if (sh.type === 'copy') {
+      return wrap(sh.title, html`<p class="sheet-title">${sh.title}</p><p class="sub" style="margin-bottom:8px">${sh.hint}</p>
+        <textarea class="field" readonly aria-label=${sh.title} .value=${sh.text}></textarea>
+        <div class="btnrow"><button class="key" @click=${close}>Close</button>
+          <button class="key go" @click=${async () => { try { await navigator.clipboard.writeText(sh.text); this._say('Copied'); } catch (_) { this._say('Could not copy. Select the text and copy it by hand.'); } }}>Copy</button></div>`);
+    }
+    return nothing;
+  };
+
+  /* ---------- Messages ---------- */
+  P._p_messages = function () {
+    const M = this.d.messages;
+    const set = (k) => (v) => this._put('messages', k, v);
+    const H = this._hass;
+    const all = phones(H);
+    const canSpeak = !!M.tts && !!M.theaterSpeaker;
+    const chips = (a) => html`<div class="chipset">${a.map((t) => html`<span class="chip2" style="pointer-events:none">${t}</span>`)}</div>`;
+    const actName = (a) => ACTS.find(([k]) => k === a)[1];
+    const cycle = (i) => {
+      const order = ACTS.map(([k]) => k).filter((k) => k !== 'speak' || canSpeak);
+      const next = order[(order.indexOf(M.toTheater[i].act) + 1) % order.length];
+      set('toTheater')(M.toTheater.map((m, j) => (j === i ? { ...m, act: next } : m)));
+    };
+    const entName = (id) => (id ? this._name(id) : 'Choose');
+    return html`<div class="cols">
+      <div class="stack">
+        ${this._card(
+          'Quick messages to the theater',
+          ...M.toTheater.map((m, i) =>
+            this._row(
+              m.text,
+              m.act === 'speak' && !canSpeak ? 'Needs a voice and a theater speaker' : '',
+              html`<button class="val" aria-label=${`What ${m.text} does`} @click=${() => cycle(i)}>${actName(m.act)}</button>
+                <button class="val" @click=${() => this._askText('Message', m.text, (v) => set('toTheater')(M.toTheater.map((x, j) => (j === i ? { ...x, text: v } : x))))}>Rename</button>
+                <button class="val red" @click=${() => { set('toTheater')(M.toTheater.filter((_, j) => j !== i)); set('allow')(M.allow.filter((t) => t !== m.text)); }}>Remove</button>`
+            )
+          ),
+          this._row('Add a message', 'Tap the first button on a message to change what it does: show a note, pause the movie and raise the lights, or say it out loud', html`<button class="val go" ?disabled=${M.toTheater.length >= 8} @click=${() => this._askText('New message', '', (v) => set('toTheater')([...M.toTheater, { text: v, act: 'note' }]), 'Such as: Phone call for you')}>Add</button>`)
+        )}
+        ${this._card(
+          'On the theater screens',
+          this._row('Replies', '', html`${chips(M.replies)}<button class="val" @click=${() => this._list('Reply buttons', M.replies, (v) => v.length && set('replies')(v), 'Up to four short answers.', 4)}>Edit</button>`),
+          this._row('Show notes on this screen', 'Turn off on a phone that should not get the pop-up', this._sw(notesHere(), () => { setNotesHere(!notesHere()); this.requestUpdate(); }, 'Show notes on this screen', 'var(--screen)'))
+        )}
+        ${this._card(
+          'Do not disturb',
+          this._row('Hold notes during a movie', 'They appear when it ends or you pause', this._sw(M.dnd, () => set('dnd')(!M.dnd), 'Hold notes during a movie')),
+          this._row('Always let through', 'Tap a message to change it', html`<div class="chipset">${M.toTheater.map((m) => { const on = M.allow.includes(m.text) || m.act === 'pause'; return html`<button class="chip2" aria-pressed=${on} ?disabled=${m.act === 'pause'} @click=${() => set('allow')(on ? M.allow.filter((t) => t !== m.text) : [...M.allow, m.text])}>${m.text}</button>`; })}</div>`)
+        )}
+      </div>
+      <div class="stack">
+        ${this._card(
+          'From the theater to the house',
+          this._row('Quick messages', M.house.join(', '), html`<button class="val" @click=${() => this._list('Messages to the house', M.house, set('house'), 'Shown as buttons under Message the house on the Basement tab.', 6)}>Edit</button>`),
+          this._row('Answers on the phone', M.houseReplies.join(', '), html`<button class="val" @click=${() => this._list('Answers on the phone', M.houseReplies, set('houseReplies'), 'Buttons on the notification. Phones show up to three.', 3)}>Edit</button>`),
+          this._row(
+            'Goes to',
+            all.length ? (M.phones.length ? M.phones.map(phoneName).join(', ') : 'No phones chosen') : 'No phones with the Home Assistant app were found',
+            html`<button class="val ${M.phones.length ? '' : 'go'}" ?disabled=${!all.length} @click=${() => this._opts({ title: 'Phones to notify', multi: true, options: all.map((p) => [p, phoneName(p)]), selected: M.phones, done: set('phones'), hint: 'Every phone with the Home Assistant app signed in to this house.' })}>Choose</button>`
+          ),
+          this._row('Send theater answers as a notification', 'So the answer arrives even if the page is closed', this._sw(M.notifyAnswers, () => set('notifyAnswers')(!M.notifyAnswers), 'Send answers as a notification', 'var(--screen)'))
+        )}
+        ${this._card(
+          'Speaking out loud',
+          this._row('Voice', M.tts ? '' : 'A text-to-speech voice from Home Assistant', html`<button class="val ${M.tts ? '' : 'q'}" @click=${() => this._pick({ title: 'Choose a voice', crumb: 'Messages', domains: ['tts'], multi: false, selected: M.tts ? [M.tts] : [], done: (ids) => ids[0] && set('tts')(ids[0]) })}>${entName(M.tts)}</button>`),
+          this._row('House speakers', M.houseSpeakers.length ? M.houseSpeakers.map((id) => this._name(id)).join(', ') : 'Where messages to the house are said', html`<button class="val" @click=${() => this._pick({ title: 'Choose house speakers', crumb: 'Messages', domains: ['media_player'], multi: true, noun: 'speaker', selected: M.houseSpeakers, done: set('houseSpeakers') })}>Choose</button>`),
+          this._row('Theater speaker', 'Where "Speak it" messages are said', html`<button class="val ${M.theaterSpeaker ? '' : 'q'}" @click=${() => this._pick({ title: 'Choose the theater speaker', crumb: 'Messages', domains: ['media_player'], multi: false, selected: M.theaterSpeaker ? [M.theaterSpeaker] : [], done: (ids) => ids[0] && set('theaterSpeaker')(ids[0]) })}>${entName(M.theaterSpeaker)}</button>`),
+          this._row('Say house messages out loud', 'Starts switched on in Message the house', this._sw(M.sayHouse, () => set('sayHouse')(!M.sayHouse), 'Say house messages out loud', 'var(--screen)'))
+        )}
+        ${this._card(
+          'Other notes',
+          this._row('Doorbell', M.doorbell ? `${this._name(M.doorbell)}. A note appears when it rings.` : 'A note when someone rings', html`${M.doorbell ? html`<button class="val red" @click=${() => set('doorbell')('')}>Clear</button>` : nothing}<button class="val ${M.doorbell ? '' : 'q'}" @click=${() => this._pick({ title: 'Choose the doorbell', crumb: 'Messages', domains: ['event', 'binary_sensor'], multi: false, selected: M.doorbell ? [M.doorbell] : [], done: (ids) => ids[0] && set('doorbell')(ids[0]) })}>${M.doorbell ? 'Change' : 'Choose a doorbell'}</button>`),
+          this._row('History', `${(this._data.noteLog || []).length} notes, sent and received`, html`<button class="val" @click=${() => (this._sheet = { type: 'log' })}>Open</button>`)
+        )}
+      </div>
+    </div>`;
+  };
+
+  /* ---------- Shortcuts ---------- */
+  P._p_shortcuts = function () {
+    const S = this.d.shortcuts;
+    const M = this.d.messages;
+    const H = this._hass;
+    const set = (k) => (v) => this._put('shortcuts', k, v);
+    const scenes = this.d.scenes;
+    const made = (id) => !!H.states[`script.${id}`];
+    const dot = (ok) => html`<span class="dot ${ok ? 'g' : 'o'}"></span>`;
+    const how = (id) => html`<button class="val" @click=${() => (this._sheet = { type: 'howto', id })}>Show me how</button>`;
+    const opts = DO_OPTIONS(this.d);
+    const doName = (k) => (opts.find(([id]) => id === k) || ['', 'Nothing'])[1];
+    const sceneName = (id) => (scenes.find((x) => x.id === id) || { name: 'Nothing' }).name;
+    const B = S.button;
+    const press = (k, label) => this._row(label, '', html`<button class="val" ?disabled=${!B.entity} @click=${() => this._opts({ title: label, options: opts, selected: [B[k]], done: (v) => set('button')({ ...B, [k]: v }) })}>${doName(B[k])}</button>`);
+    const people = S.people.map((p) => `${this._name(p)}${personPhone(H, p) ? '' : ' (no phone found)'}`);
+    const addTag = async () => {
+      let tags = [];
+      try {
+        tags = await H.callWS({ type: 'tag/list' });
+      } catch (_) {}
+      const free = tags.filter((t) => !S.tags.some((x) => x.tag === t.id));
+      if (!free.length) return (this._sheet = { type: 'howto', id: 'tag' });
+      this._opts({ title: 'Choose a tag', options: free.map((t) => [t.id, t.name || t.id]), hint: 'Tags you have written with the Home Assistant app.', done: (id) => set('tags')([...S.tags, { tag: id, name: (free.find((t) => t.id === id) || {}).name || 'Tag', first: 'movie', second: 'off' }]) });
+    };
+    const tagScene = (i, k, title) => this._opts({ title, options: scenes.map((x) => [x.id, x.name]), selected: [S.tags[i][k]], done: (v) => set('tags')(S.tags.map((t, j) => (j === i ? { ...t, [k]: v } : t))) });
+    return html`<div class="cols">
+      <div class="stack">
+        ${this._card(
+          'Siri and the Home Assistant app',
+          this._row('How it works', 'Each line below is a script in Home Assistant. Siri, lock-screen buttons and the Apple Watch can all run them.', how('siri')),
+          ...scenes.map((x) => this._row(`Theater: ${x.name}`, made(`theater_do_${x.id}`) ? 'Ready' : 'Made when you save or update', nothing, dot(made(`theater_do_${x.id}`)))),
+          this._row('Theater: Play or pause, Volume up, Volume down, Lights up', made('theater_key_pause') ? 'Ready' : 'Made when you save or update', nothing, dot(made('theater_key_pause')))
+        )}
+        ${this._card(
+          'Phone',
+          this._row('Lock-screen buttons', 'Pause, volume and lights up', how('widget')),
+          this._row('Controls in a notification', M.phones.length ? 'Appears on the chosen phones while a movie plays' : 'Choose phones in Messages first', this._sw(S.nowPlaying && M.phones.length > 0, () => set('nowPlaying')(!S.nowPlaying), 'Controls in a notification')),
+          this._row('Ask before I leave it on', 'If someone leaves home and the projector is on', this._sw(S.leave, () => set('leave')(!S.leave), 'Ask before I leave it on')),
+          this._row('People to ask', people.length ? people.join(', ') : 'Nobody chosen', html`<button class="val" @click=${() => this._pick({ title: 'Who should be asked?', crumb: 'Shortcuts', domains: ['person'], multi: true, noun: 'person', selected: S.people, done: set('people') })}>Choose</button>`)
+        )}
+      </div>
+      <div class="stack">
+        ${this._card(
+          'Tap tags',
+          ...S.tags.map((t, i) =>
+            this._row(
+              t.name,
+              `Tap: ${sceneName(t.first)}. Tap again: ${sceneName(t.second)}.`,
+              html`<button class="val" @click=${() => tagScene(i, 'first', 'First tap')}>First tap</button>
+                <button class="val" @click=${() => tagScene(i, 'second', 'Tap again')}>Tap again</button>
+                <button class="val red" @click=${() => set('tags')(S.tags.filter((_, j) => j !== i))}>Remove</button>`
+            )
+          ),
+          this._row('Add a tag', 'A sticker by the door that starts movie night', html`<button class="val" @click=${() => (this._sheet = { type: 'howto', id: 'tag' })}>Show me how</button><button class="val go" @click=${addTag}>Add</button>`)
+        )}
+        ${this._card(
+          'Wall button',
+          this._row('Button', B.entity ? this._name(B.entity) : 'Any wireless button Home Assistant shows as an event', html`${B.entity ? html`<button class="val red" @click=${() => set('button')({ ...B, entity: '' })}>Clear</button>` : nothing}<button class="val ${B.entity ? '' : 'q'}" @click=${() => this._pick({ title: 'Choose the button', crumb: 'Shortcuts', domains: ['event'], multi: false, selected: B.entity ? [B.entity] : [], done: (ids) => ids[0] && set('button')({ ...B, entity: ids[0] }) })}>${B.entity ? 'Change' : 'Choose a button'}</button>`),
+          press('once', 'Press once'),
+          press('twice', 'Press twice'),
+          press('hold', 'Hold')
+        )}
+      </div>
+    </div>`;
+  };
+
+  /* ---------- Health ---------- */
+  P._healthList = function () {
+    const e = this.d.entities;
+    const L = this.d.lighting;
+    return [
+      ['Projector', [e.projector]],
+      ['Receiver', [e.receiver]],
+      ['Apple TV', [e.player]],
+      ['Ceiling lights', [...L.columns.left, ...L.columns.center, ...L.columns.right], 'light'],
+      ['Wall sconces', L.wall, 'light'],
+      ['Entry sconces', L.entry, 'light'],
+      ['Music', [e.music]],
+      ...this.d.basement.rooms.map((r) => [r.name, [r.zone]]),
+    ].filter(([, ids]) => ids.length);
+  };
+  P._snapshot = function () {
+    const H = this._hass;
+    const lines = [`Theater Control ${this.constructor.VERSION || ''} (parts v${PARTS_VERSION})`, `Home Assistant ${(H.config && H.config.version) || 'unknown'}`, `Taken ${new Date().toString()}`, `Screen ${window.innerWidth}x${window.innerHeight}, admin ${isAdmin(H) ? 'yes' : 'no'}`, `Browser ${navigator.userAgent}`, '', 'Home Assistant parts:'];
+    (this._parts ? this._parts.pieces : []).forEach((p) => lines.push(`  ${p.name}: ${p.state}`));
+    lines.push('', 'Devices:');
+    this._healthList().forEach(([n, ids]) => ids.forEach((id) => {
+      const s = H.states[id];
+      const a = (s && s.attributes) || {};
+      const bits = ['source', 'sound_mode', 'volume_level', 'brightness', 'app_name'].filter((k) => a[k] != null).map((k) => `${k}=${a[k]}`);
+      lines.push(`  ${n}: ${id} = ${s ? s.state : 'NOT FOUND'}${s && s.last_updated ? `, updated ${ago(s.last_updated)}` : ''}${bits.length ? ` (${bits.join(', ')})` : ''}`);
+    }));
+    const d = this.d;
+    lines.push('', `Scenes: ${d.scenes.map((x) => x.name).join(', ')}`, `Rooms: ${d.basement.rooms.map((r) => r.name).join(', ')}`, `Phones: ${d.messages.phones.length}, tags: ${d.shortcuts.tags.length}, wall button: ${d.shortcuts.button.entity || 'none'}`, `Recent changes: ${(this._data.changes || []).slice(0, 5).map((c) => `${c.label} (${c.text})`).join('; ') || 'none'}`);
+    return lines.join('\n');
+  };
+  P._p_health = function () {
+    const H = this._hass;
+    const Hl = this.d.health;
+    const M = this.d.messages;
+    const set = (k) => (v) => this._put('health', k, v);
+    const list = this._healthList();
+    const info = (ids) => {
+      const ss = ids.map((id) => H.states[id]);
+      const found = ss.filter(Boolean);
+      const up = found.filter((s) => this._up(s));
+      const last = up.map((s) => s.last_updated).filter(Boolean).sort().pop();
+      const state = !found.length ? 'none' : up.length === ids.length ? 'ok' : up.length ? 'part' : 'down';
+      return { state, up: up.length, last, down: ids.filter((id, i) => !ss[i] || !this._up(ss[i])) };
+    };
+    const test = async (name, ids, kind) => {
+      if (kind === 'light') return this._flash(ids);
+      this._call('homeassistant', 'update_entity', { entity_id: ids });
+      await wait(1500);
+      this._say(info(ids).state === 'ok' ? `${name} answered` : `${name} did not answer`);
+    };
+    const fix = async (name, down) => {
+      if (this._busy) return;
+      this._busy = true;
+      this._say(`Trying to wake ${name}`);
+      this._call('homeassistant', 'update_entity', { entity_id: down });
+      await wait(2500);
+      if (down.some((id) => !this._up(this._st(id))) && isAdmin(H)) {
+        try {
+          await H.callService('homeassistant', 'reload_config_entry', { entity_id: down.filter((id) => H.states[id]) });
+        } catch (_) {}
+        await wait(6000);
+      }
+      this._busy = false;
+      const still = down.filter((id) => !this._up(this._st(id)));
+      this._say(still.length ? `${name} is still not answering. Check its power and network.` : `${name} is answering again`);
+    };
+    const rows = list.map(([name, ids, kind]) => {
+      const x = info(ids);
+      const detail = ids.length > 1 ? `${x.up} of ${ids.length} answering` : this._name(ids[0]);
+      const status = x.state === 'none' ? 'Not found in Home Assistant' : x.state === 'ok' ? (x.last ? ago(x.last) : 'Answering') : x.state === 'part' ? `${this._name(x.down[0])} is silent` : 'No answer';
+      return this._row(
+        name,
+        detail,
+        html`<span class="where" style=${x.state === 'ok' ? '' : `color:${x.state === 'part' ? 'var(--lamp)' : '#ff8f86'}`}>${status}</span>
+          ${x.state === 'ok' ? html`<button class="val" @click=${() => test(name, ids, kind)}>Test</button>` : x.state === 'none' ? html`<button class="val" @click=${() => this._go(kind === 'light' ? 'lighting' : 'devices', name)}>Choose</button>` : html`<button class="val go" ?disabled=${this._busy} @click=${() => fix(name, x.down)}>Try to fix</button>`}`,
+        html`<span class="dot ${x.state === 'ok' ? 'g' : x.state === 'part' ? 'o' : x.state === 'down' ? 'r' : ''}"></span>`
+      );
+    });
+    const bad = list.filter(([, ids]) => info(ids).state !== 'ok').length;
+    const Pt = this._parts;
+    return html`<div class="cols" style="grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)">
+      <div class="stack">${this._card(`${list.length} parts, ${bad ? `${bad} ${bad === 1 ? 'needs' : 'need'} attention` : 'all answering'}`, ...rows)}</div>
+      <div class="stack">
+        ${this._card(
+          'When something breaks',
+          this._row('Copy a support snapshot', 'Setup, versions and every status, as text to paste', html`<button class="val go" @click=${() => (this._sheet = { type: 'copy', title: 'Support snapshot', hint: 'Copy this and paste it into a chat when you ask for help. It holds device names and states, no passwords.', text: this._snapshot() })}>Copy</button>`),
+          this._row('Alert my phone', M.phones.length ? 'If the projector, receiver, Apple TV, music or a room stops answering' : 'Choose phones in Messages first', this._sw(Hl.alert && M.phones.length > 0, () => set('alert')(!Hl.alert), 'Alert my phone')),
+          this._row('Wait before alerting', '', this._stepper(Hl.wait, set('wait'), { step: 1, min: 1, max: 30, unit: ' min', label: 'Wait before alerting' }))
+        )}
+        ${this._card(
+          'Home Assistant parts',
+          this._row(!Pt ? 'Checking' : Pt.overall === 'ok' ? 'Installed and up to date' : 'Needs attention', 'Scripts, rules and helpers this panel made', html`<button class="val" @click=${() => this._go('system', 'Home Assistant parts')}>Open</button>`, html`<span class="dot ${Pt && Pt.overall === 'ok' ? 'g' : 'o'}"></span>`)
+        )}
+        ${this._card("What's new", ...CHANGELOG.slice(0, 2).map(([v, t]) => this._row(`Version ${v}`, t)), this._row('Earlier versions', '', html`<button class="val" @click=${() => (this._sheet = { type: 'news' })}>Read</button>`))}
+      </div>
+    </div>`;
+  };
+}

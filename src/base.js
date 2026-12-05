@@ -73,6 +73,7 @@ export class TcBase extends LitElement {
     const first = !this._hass;
     this._hass = hass;
     if (first) this._reload();
+    if (this._notes) this._notes.check(hass);
     const sig = this._watched.map((id) => hass.states[id]);
     if (sig.length !== this._sig.length || sig.some((s, i) => s !== this._sig[i])) {
       this._sig = sig;

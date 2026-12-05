@@ -6,14 +6,17 @@ import { extra, settingsCss } from './extra.js';
 import { SET_DEFAULTS, SECTIONS, settingsOf } from './settings-model.js';
 import './slider.js';
 import { partsStatus, installParts, isAdmin, followEntity, hasOldYaml } from './parts.js';
+import { installMore } from './settings-more.js';
 
-const VERSION = '1.4';
+const VERSION = '1.5';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
   ['scenes', 'Scenes'],
   ['lighting', 'Lighting'],
   ['basement', 'Basement'],
+  ['messages', 'Messages'],
+  ['shortcuts', 'Shortcuts'],
   ['display', 'Display'],
   ['system', 'System'],
 ];
@@ -25,6 +28,10 @@ const HEAD = {
   basement: 'Rooms and what they play',
   display: 'How the screens look',
   system: 'Backup, health and locks',
+  messages: 'Notes between the house and the theater',
+  shortcuts: 'Ways to run the theater without this screen',
+  health: 'Is everything answering?',
+  search: 'Find a setting',
 };
 const COLS = ['left', 'center', 'right'];
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -45,8 +52,10 @@ class TheaterSettingsCard extends TcBase {
     _holdLock: { state: true },
     _parts: { state: true },
     _busy: { state: true },
+    _q: { state: true },
   };
   static styles = [styles, extra, settingsCss];
+  static VERSION = VERSION;
   static getStubConfig() {
     return {};
   }
@@ -62,6 +71,7 @@ class TheaterSettingsCard extends TcBase {
     this._scene = 'movie';
     this._unlocked = false;
     this._flashing = '';
+    this._q = '';
     this._watched = [];
   }
   setConfig(c) {
@@ -107,6 +117,7 @@ class TheaterSettingsCard extends TcBase {
       if (!saved.lighting) st.lighting = { ...st.lighting, ...base('lighting') };
       if (!saved.basement && base('basement').rooms) st.basement = { ...st.basement, rooms: base('basement').rooms };
       this._draft = st;
+      this._orig = clone(st);
       this._touched = new Set(Object.keys((this._data && this._data.settings) || {}));
     }
     return this._draft;
@@ -119,13 +130,16 @@ class TheaterSettingsCard extends TcBase {
     this._dirty = true;
     this._draft = { ...d };
   }
-  async _save() {
+  async _save(opt) {
+    const undo = opt && opt.undo;
     const settings = {};
     SECTIONS.forEach((k) => this._touched.has(k) && (settings[k] = clone(this.d[k])));
+    const old = this._data.changes || [];
+    const changes = undo ? old.filter((c) => !(c.t === undo.t && c.label === undo.label && c.sec === undo.sec)) : [...this._diff(this._orig || {}, this.d), ...old].slice(0, 12);
     this._dirty = false;
-    const ok = await this._saveData({ settings });
+    const ok = await this._saveData({ settings, changes });
     this._draft = null;
-    if (ok) this._say('Saved');
+    if (ok && !undo) this._say('Saved');
     /* Device or level changes can alter the Follow the movie rule, so keep it in step. */
     await this._refreshParts();
     if (this._parts && this._parts.overall !== 'none' && this._parts.overall !== 'ok' && isAdmin(this._hass)) await this._installParts(true);
@@ -198,8 +212,8 @@ class TheaterSettingsCard extends TcBase {
     const g = this._lightGroups().find(([, ids]) => ids.includes(id));
     return g ? g[0] : '';
   }
-  _pick({ title, crumb, domains, multi, selected = [], flash, done }) {
-    this._sheet = { type: 'pick', title, crumb, domains, multi, sel: new Set(selected), flash, done, filter: 'all', q: '' };
+  _pick({ title, crumb, domains, multi, selected = [], flash, done, hide, noun }) {
+    this._sheet = { type: 'pick', title, crumb, domains, multi, sel: new Set(selected), flash, done, hide, noun, filter: 'all', q: '' };
   }
   _setCeiling(ids) {
     const per = Math.ceil(ids.length / 3) || 1;
@@ -235,12 +249,13 @@ class TheaterSettingsCard extends TcBase {
               </button>
             </div>`
           : html`<nav class="nav" aria-label="Settings sections">
-                ${NAV.map(([k, n]) => html`<button aria-current=${this._sec === k} @click=${() => { this._sec = k; this._sheet = null; if (k === 'system') this._refreshParts(); }}>${n}${k === 'system' && this._parts && this._parts.overall !== 'ok' ? html`<span class="dot o" style="display:inline-block;margin-left:8px"></span>` : nothing}</button>`)}
+                <input class="field find" type="search" aria-label="Search settings" placeholder="Search settings" .value=${this._q} @input=${(e) => { this._q = e.target.value; if (this._q.trim()) { if (this._sec !== 'search') this._back = this._sec; this._sec = 'search'; } else if (this._sec === 'search') this._sec = this._back || 'devices'; }} />
+                ${NAV.map(([k, n]) => html`<button aria-current=${this._sec === k || (k === 'system' && this._sec === 'health')} @click=${() => { this._sec = k; this._q = ''; this._sheet = null; if (k === 'system') this._refreshParts(); }}>${n}${k === 'system' && this._parts && this._parts.overall !== 'ok' ? html`<span class="dot o" style="display:inline-block;margin-left:8px"></span>` : nothing}</button>`)}
               </nav>
               <div class="content">
                 <div>
-                  <div class="crumb">${NAV.find(([k]) => k === this._sec)[1]}</div>
-                  <h2 class="pt">${HEAD[this._sec]}</h2>
+                  <div class="crumb">${this._sec === 'health' ? 'System, Health' : this._sec === 'search' ? 'Search' : NAV.find(([k]) => k === this._sec)[1]}</div>
+                  <h2 class="pt">${this._sec === 'search' && this._q.trim().length > 1 ? `Matches for "${this._q.trim()}"` : HEAD[this._sec]}</h2>
                 </div>
                 ${this[`_p_${this._sec}`]()}
                 ${this._dirty
@@ -733,7 +748,7 @@ class TheaterSettingsCard extends TcBase {
         head[1] ? html`<button class="val go" ?disabled=${!admin || this._busy} @click=${() => this._installParts(false)}>${this._busy ? 'Working' : head[1]}</button>` : html`<button class="val" ?disabled=${this._busy} @click=${() => this._refreshParts().then(() => this._say('Checked'))}>Check again</button>`,
         html`<span class="dot ${!P ? '' : P.overall === 'ok' ? 'g' : 'o'}"></span>`
       ),
-      ...(P && P.overall !== 'none' ? P.pieces.map((x) => this._row(x.name, word[x.state], nothing, html`<span class="dot ${x.state === 'ok' ? 'g' : 'o'}"></span>`)) : []),
+      ...(P && P.overall !== 'none' && P.overall !== 'ok' ? P.pieces.map((x) => this._row(x.name, word[x.state], nothing, html`<span class="dot ${x.state === 'ok' ? 'g' : 'o'}"></span>`)) : []),
       ...(hasOldYaml(this._hass) && P && P.overall === 'ok' ? [this._row('Old theater.yaml is still installed', 'It is no longer needed. Delete it from the packages folder and restart, so the two do not overlap.', nothing, html`<span class="dot o"></span>`)] : [])
     );
     const backup = () => JSON.stringify({ app: 'theater-control', version: VERSION, saved: new Date().toISOString(), data: this._data }, null, 2);
@@ -749,11 +764,15 @@ class TheaterSettingsCard extends TcBase {
           'Reset',
           this._row('Reset this device list and options', 'Returns every setting to how it shipped. Looks are kept.', html`<button class="val red" @click=${() => this._confirm('Reset every setting?', 'Devices, scenes, rooms and options go back to how they shipped. Your saved looks are kept.', 'Reset', async () => { this._dirty = false; await this._saveData({ settings: {} }); this._draft = null; this._say('Settings reset'); })}>Reset</button>`)
         )}
-        ${this._card('About', this._row('Theater Control', `Version ${VERSION}`, nothing))}
+        ${this._card('About', this._row('Theater Control', `Version ${VERSION}`, html`<button class="val" @click=${() => (this._sheet = { type: 'news' })}>What's new</button>`))}
       </div>
       <div class="stack">
         ${this._card('Guest lock', this._row('Hold to open Settings', 'Stops guests from changing things by accident', this._sw(this.d.lock.settings, () => this._put('lock', 'settings', !this.d.lock.settings), 'Hold to open Settings')))}
-        ${this._card('Health', ...all.map(([n, ids]) => { const [c, t] = ago(ids); return this._row(n, t, nothing, html`<span class="dot ${c}"></span>`); }))}
+        ${this._card(
+          'Health',
+          this._row(all.every(([, ids]) => ago(ids)[0] === 'g') ? 'Everything is answering' : `${all.filter(([, ids]) => ago(ids)[0] !== 'g').length} of ${all.length} parts need attention`, 'Every device, tests, alerts and the support snapshot', html`<button class="val go" @click=${() => { this._sec = 'health'; }}>Open Health</button>`, html`<span class="dot ${all.every(([, ids]) => ago(ids)[0] === 'g') ? 'g' : 'o'}"></span>`)
+        )}
+        ${this._card('Recently changed', this._row(`${(this._data.changes || []).length} saved changes`, 'See them and undo any one', html`<button class="val" @click=${() => { this._sec = 'search'; }}>Open</button>`))}
       </div>
     </div>`;
   }
@@ -766,6 +785,7 @@ class TheaterSettingsCard extends TcBase {
     if (sh.type === 'place') return this._renderPlace(sh);
     if (sh.type === 'pick') return this._renderPick(sh);
     const wrap = (label, body) => html`<div class="veil2" @click=${close}></div><div class="sheet" style="left:0;right:0;top:20px;max-width:560px;margin:0 auto" role="dialog" aria-label=${label}>${body}</div>`;
+    if (['opts', 'list', 'howto', 'log', 'news', 'copy'].includes(sh.type)) return this._renderSheetMore(sh, wrap, close);
     if (sh.type === 'text') {
       const ok = () => {
         const v = (sh.value || '').trim();
@@ -775,7 +795,7 @@ class TheaterSettingsCard extends TcBase {
       };
       return wrap(sh.title, html`<p class="sheet-title">${sh.title}</p>
         <label class="sub" for="settext">${sh.title}</label>
-        <input id="settext" class="field" style="margin-top:6px" maxlength="32" placeholder=${sh.placeholder} .value=${sh.value} @input=${(e) => (sh.value = e.target.value)} @keydown=${(e) => e.key === 'Enter' && ok()} />
+        <input id="settext" class="field" style="margin-top:6px" maxlength="40" placeholder=${sh.placeholder} .value=${sh.value} @input=${(e) => (sh.value = e.target.value)} @keydown=${(e) => e.key === 'Enter' && ok()} />
         <div class="btnrow"><button class="key" @click=${close}>Cancel</button><button class="key go" @click=${ok}>Done</button></div>`);
     }
     if (sh.type === 'confirm') {
@@ -913,11 +933,13 @@ class TheaterSettingsCard extends TcBase {
       <div class="btnrow" style="margin-top:0;justify-content:flex-end">
         ${sh.flash ? html`<span class="sub" style="flex:2;align-self:center">Tap Flash and that light blinks three times, so you can check it is in this room.</span>` : html`<span style="flex:2"></span>`}
         <button class="key" @click=${() => { this._flashing = ''; this._sheet = null; }}>Cancel</button>
-        ${sh.multi ? html`<button class="key go" @click=${() => { this._flashing = ''; this._sheet = null; sh.done([...sh.sel]); }}>${sh.sel.size ? `Use ${sh.sel.size} ${sh.sel.size === 1 ? 'light' : 'lights'}` : 'Use none'}</button>` : nothing}
+        ${sh.multi ? html`<button class="key go" @click=${() => { this._flashing = ''; this._sheet = null; sh.done([...sh.sel]); }}>${sh.sel.size ? `Use ${sh.sel.size} ${sh.noun === 'person' ? (sh.sel.size === 1 ? 'person' : 'people') : `${sh.noun || 'light'}${sh.sel.size === 1 ? '' : 's'}`}` : 'Use none'}</button>` : nothing}
       </div>
     </div>`;
   }
 }
+
+installMore(TheaterSettingsCard);
 
 if (!customElements.get('theater-settings-card')) {
   customElements.define('theater-settings-card', TheaterSettingsCard);

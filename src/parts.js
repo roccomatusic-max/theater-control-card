@@ -1,8 +1,11 @@
 /*
- * The Home Assistant side of Theater Control: one script, one automation and one helper.
+ * The Home Assistant side of Theater Control: a few scripts, two automations and four helpers.
  * The card creates and updates them itself (Settings, System, Set up), so there is no file to upload.
  */
-export const PARTS_VERSION = 1;
+import { sceneVars } from './settings-model.js';
+import { MSG, REPLY, SHARED, sharedOptions } from './notes.js';
+
+export const PARTS_VERSION = 2;
 export const SCRIPT_ID = 'theater_control_scene';
 export const AUTO_ID = 'theater_control_follow';
 export const SCENE_TEXT = 'input_text.theater_scene';
@@ -78,7 +81,150 @@ export function buildAutomation(st) {
   };
 }
 
+/* ---------- shortcuts, messages and alerts ---------- */
+export const EXTRA_ID = 'theater_control_extras';
+const DO = 'theater_do_';
+const KEY = 'theater_key_';
+const ent = (id) => ({ entity_id: id });
+const allSconces = (st) => [...st.lighting.wall, ...st.lighting.entry];
+const allCeiling = (st) => [...st.lighting.columns.left, ...st.lighting.columns.center, ...st.lighting.columns.right];
+const lightsUp = (st) => [...lights(allCeiling(st), st.lighting.follow.pauseCeiling, 2), ...lights(allSconces(st), st.lighting.follow.pause, 2)];
+const vol = (st, dir) => [{ repeat: { count: 4, sequence: [{ action: `media_player.volume_${dir}`, target: ent(st.entities.receiver) }] } }];
+const runScene = (st, id) => {
+  const sc = st.scenes.find((x) => x.id === id);
+  return sc ? [{ action: `script.${SCRIPT_ID}`, data: sceneVars(sc, st) }] : [];
+};
+/* One vocabulary for "what a press does", shared by the wall button, tags and phone buttons. */
+export const DO_OPTIONS = (st) => [
+  ['playpause', 'Play or pause'],
+  ['lights', 'Lights up'],
+  ['volup', 'Volume up'],
+  ['voldown', 'Volume down'],
+  ...st.scenes.map((x) => [`scene:${x.id}`, x.name]),
+  ['none', 'Nothing'],
+];
+const seqFor = (st, key) =>
+  key === 'playpause' ? [{ action: 'media_player.media_play_pause', target: ent(st.entities.player) }]
+  : key === 'lights' ? lightsUp(st)
+  : key === 'volup' ? vol(st, 'up')
+  : key === 'voldown' ? vol(st, 'down')
+  : key && key.startsWith('scene:') ? runScene(st, key.slice(6))
+  : [];
+
+export function buildScripts(st) {
+  const out = {};
+  const mk = (id, alias, icon, sequence) => (out[id] = { alias, description: NOTE, icon, mode: 'single', sequence });
+  st.scenes.forEach((sc) => mk(`${DO}${sc.id}`, `Theater: ${sc.name}`, 'mdi:theater', runScene(st, sc.id)));
+  mk(`${KEY}pause`, 'Theater: Play or pause', 'mdi:play-pause', seqFor(st, 'playpause'));
+  mk(`${KEY}volume_up`, 'Theater: Volume up', 'mdi:volume-plus', seqFor(st, 'volup'));
+  mk(`${KEY}volume_down`, 'Theater: Volume down', 'mdi:volume-minus', seqFor(st, 'voldown'));
+  mk(`${KEY}lights_up`, 'Theater: Lights up', 'mdi:lightbulb-on', seqFor(st, 'lights'));
+  return out;
+}
+
+const NOW_ACTIONS = [
+  ['TCC_PAUSE', 'Pause', 'playpause'],
+  ['TCC_VOLDN', 'Vol -', 'voldown'],
+  ['TCC_VOLUP', 'Vol +', 'volup'],
+  ['TCC_LIGHTS', 'Lights up', 'lights'],
+];
+const say = (list, message, data, title = 'Theater') => list.map((svc) => ({ action: `notify.${svc}`, data: { title, message, ...(data ? { data } : {}) } }));
+const on = (id, sequence) => ({ conditions: [{ condition: 'trigger', id }], sequence });
+export const personPhone = (hass, person) => {
+  const src = hass.states[person] && hass.states[person].attributes.source;
+  const svc = src ? `mobile_app_${src.split('.')[1]}` : '';
+  return svc && hass.services && hass.services.notify && hass.services.notify[svc] ? svc : '';
+};
+
+export function buildExtras(st, hass) {
+  const M = st.messages;
+  const SC = st.shortcuts;
+  const E = st.entities;
+  const ph = M.phones;
+  const msg = '(trigger.to_state.state | from_json)';
+  const isJson = tmpl("{{ trigger.to_state is not none and trigger.to_state.state[:1] == '{' }}");
+  const triggers = [
+    { trigger: 'state', entity_id: MSG, id: 'msg' },
+    { trigger: 'state', entity_id: REPLY, id: 'reply' },
+    ...NOW_ACTIONS.map(([a]) => ({ trigger: 'event', event_type: 'mobile_app_notification_action', event_data: { action: a }, id: a })),
+    { trigger: 'event', event_type: 'mobile_app_notification_action', event_data: { action: 'TCC_OFF' }, id: 'TCC_OFF' },
+    ...M.houseReplies.map((_, i) => ({ trigger: 'event', event_type: 'mobile_app_notification_action', event_data: { action: `TCC_R${i}` }, id: `TCC_R${i}` })),
+  ];
+  const choose = [
+    on('msg', [
+      { condition: 'and', conditions: [isJson] },
+      {
+        choose: [
+          { conditions: [tmpl(`{{ ${msg}.a == 'pause' }}`)], sequence: [{ action: 'media_player.media_pause', target: ent(E.player) }, ...lightsUp(st)] },
+          ...(M.tts && M.theaterSpeaker
+            ? [{
+                conditions: [tmpl(`{{ ${msg}.a == 'speak' and (${M.dnd ? 'false' : 'true'} or not is_state('${E.player}', 'playing') or ${msg}.t in ${JSON.stringify(M.allow)}) }}`)],
+                sequence: [{ action: 'tts.speak', target: ent(M.tts), data: { media_player_entity_id: M.theaterSpeaker, message: `{{ ${msg}.t }}` } }],
+              }]
+            : []),
+        ],
+      },
+    ]),
+    on('reply', [
+      { condition: 'and', conditions: [isJson, tmpl(`{{ ${msg}.h is not defined }}`)] },
+      ...(M.notifyAnswers ? say(ph, `{{ ${msg}.t }}`, { tag: 'tcc-answer' }, 'Answer from the theater') : []),
+    ]),
+    ...NOW_ACTIONS.map(([a, , key]) => on(a, seqFor(st, key))),
+    on('TCC_OFF', runScene(st, 'off')),
+    ...M.houseReplies.map((t, i) => on(`TCC_R${i}`, [{ action: 'input_text.set_value', target: ent(REPLY), data: { value: `{{ {"h": 1, "t": ${JSON.stringify(t)}, "n": now().timestamp() | int} | to_json }}` } }])),
+  ];
+  SC.tags.forEach((t, i) => {
+    triggers.push({ trigger: 'tag', tag_id: t.tag, id: `tag${i}` });
+    const first = st.scenes.find((x) => x.id === t.first);
+    choose.push(on(`tag${i}`, [{ if: [tmpl(`{{ is_state('${SCENE_TEXT}', ${JSON.stringify(first ? first.name : '')}) }}`)], then: runScene(st, t.second), else: runScene(st, t.first) }]));
+  });
+  if (SC.nowPlaying && ph.length) {
+    triggers.push({ trigger: 'state', entity_id: E.player, to: 'playing', for: { seconds: 20 }, id: 'play' }, { trigger: 'state', entity_id: E.player, from: 'playing', for: { minutes: 2 }, id: 'stop' });
+    choose.push(
+      on('play', [{ condition: 'state', entity_id: E.receiver, state: 'on' }, ...say(ph, `{{ state_attr('${E.player}', 'media_title') or 'Playing' }}`, { tag: 'tcc-now', actions: NOW_ACTIONS.map(([action, title]) => ({ action, title })) })]),
+      on('stop', say(ph, 'clear_notification', { tag: 'tcc-now' }))
+    );
+  }
+  if (SC.leave) {
+    SC.people.forEach((p, i) => {
+      const svc = personPhone(hass, p);
+      if (!svc) return;
+      triggers.push({ trigger: 'state', entity_id: p, from: 'home', id: `leave${i}` });
+      choose.push(on(`leave${i}`, [{ condition: 'state', entity_id: E.projector, state: 'on' }, ...say([svc], 'You left home and the projector is still running.', { tag: 'tcc-left', actions: [{ action: 'TCC_OFF', title: 'Turn it all off' }, { action: 'TCC_KEEP', title: 'Leave it' }] }, 'The theater is still on')]));
+    });
+  }
+  if (st.health.alert && ph.length) {
+    const watch = [E.projector, E.receiver, E.player, E.music, ...st.basement.rooms.map((r) => r.zone)].filter((id) => id && hass.states[id]);
+    if (watch.length) {
+      triggers.push({ trigger: 'state', entity_id: watch, to: 'unavailable', for: { minutes: st.health.wait }, id: 'down' });
+      choose.push(on('down', say(ph, `No answer for ${st.health.wait} minutes. Open Settings, System, Health to see more.`, { tag: 'tcc-down' }, '{{ trigger.to_state.name }} stopped answering')));
+    }
+  }
+  const B = SC.button;
+  if (B.entity) {
+    const kind = "(trigger.to_state.attributes.event_type | default('') | lower)";
+    triggers.push({ trigger: 'state', entity_id: B.entity, id: 'btn' });
+    choose.push(
+      on('btn', [
+        { condition: 'and', conditions: [tmpl("{{ trigger.to_state is not none and trigger.to_state.state not in ['unavailable', 'unknown'] and trigger.from_state is not none and trigger.from_state.state != 'unavailable' }}")] },
+        {
+          choose: [
+            { conditions: [tmpl(`{{ 'double' in ${kind} or 'twice' in ${kind} }}`)], sequence: seqFor(st, B.twice) },
+            { conditions: [tmpl(`{{ 'long' in ${kind} or 'hold' in ${kind} }}`)], sequence: seqFor(st, B.hold) },
+          ],
+          default: seqFor(st, B.once),
+        },
+      ])
+    );
+  }
+  return { id: EXTRA_ID, alias: 'Theater Control: messages, shortcuts and alerts', description: NOTE, mode: 'queued', max: 10, triggers, conditions: [], actions: [{ choose }] };
+}
+
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const sameSet = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const staleScripts = (hass, want) => Object.keys(hass.states).filter((id) => id.startsWith(`script.${DO}`) && !want[id.slice(7)]).map((id) => id.slice(7));
+const HELPERS = [MSG, REPLY, SHARED];
+export const hasMessages = (hass) => HELPERS.every((id) => hass.states[id]);
 export const isAdmin = (hass) => !hass.user || hass.user.is_admin !== false;
 export const followEntity = (hass) => Object.keys(hass.states).find((id) => id.startsWith('automation.') && hass.states[id].attributes.id === AUTO_ID);
 export const hasScript = (hass) => !!hass.states[`script.${SCRIPT_ID}`];
@@ -94,13 +240,21 @@ export async function partsStatus(hass, st) {
       return null;
     }
   };
-  const [script, auto] = await Promise.all([get(`config/script/config/${SCRIPT_ID}`), get(`config/automation/config/${AUTO_ID}`)]);
+  const scripts = buildScripts(st);
+  const ids = Object.keys(scripts);
+  const [script, auto, extras, ...mine] = await Promise.all([get(`config/script/config/${SCRIPT_ID}`), get(`config/automation/config/${AUTO_ID}`), get(`config/automation/config/${EXTRA_ID}`), ...ids.map((id) => get(`config/script/config/${id}`))]);
+  const gone = mine.filter((x) => !x).length;
+  const shared = hass.states[SHARED];
   const pieces = [
     { key: 'script', name: 'Scene runner', state: !script || !hasScript(hass) ? 'missing' : same(script, want.script) ? 'ok' : 'old' },
     { key: 'auto', name: 'Follow the movie rule', state: !auto ? 'missing' : same(auto, want.auto) ? 'ok' : 'old' },
     { key: 'text', name: 'Running-scene memory', state: hass.states[SCENE_TEXT] ? 'ok' : 'missing' },
+    { key: 'keys', name: 'Shortcut scripts', state: gone === ids.length ? 'missing' : gone || staleScripts(hass, scripts).length || mine.some((x, i) => x && !same(x, scripts[ids[i]])) ? 'old' : 'ok' },
+    { key: 'extras', name: 'Messages, shortcuts and alerts rule', state: !extras ? 'missing' : same(extras, buildExtras(st, hass)) ? 'ok' : 'old' },
+    { key: 'notes', name: 'Message helpers', state: !hasMessages(hass) ? 'missing' : sameSet(shared.attributes.options || [], sharedOptions(st)) ? 'ok' : 'old' },
   ];
-  const overall = pieces.every((p) => p.state === 'ok') ? 'ok' : pieces.every((p) => p.state === 'missing') ? 'none' : pieces.some((p) => p.state === 'missing') ? 'repair' : 'update';
+  const core = pieces.slice(0, 3);
+  const overall = pieces.every((p) => p.state === 'ok') ? 'ok' : pieces.every((p) => p.state === 'missing') ? 'none' : core.some((p) => p.state === 'missing') ? 'repair' : 'update';
   return { pieces, overall };
 }
 
@@ -118,5 +272,14 @@ export async function installParts(hass, st) {
   await step('Scene runner', () => hass.callApi('POST', `config/script/config/${SCRIPT_ID}`, buildScript()));
   await step('Follow the movie rule', () => hass.callApi('POST', `config/automation/config/${AUTO_ID}`, buildAutomation(st)));
   if (!hass.states[SCENE_TEXT]) await step('Running-scene memory', () => hass.callWS({ type: 'input_text/create', name: 'Theater scene', min: 0, max: 40, icon: 'mdi:theater' }));
+  const scripts = buildScripts(st);
+  for (const id of Object.keys(scripts)) await step(scripts[id].alias, () => hass.callApi('POST', `config/script/config/${id}`, scripts[id]));
+  for (const id of staleScripts(hass, scripts)) await step(`Remove ${id}`, () => hass.callApi('DELETE', `config/script/config/${id}`));
+  if (!hass.states[MSG]) await step('Message helper', () => hass.callWS({ type: 'input_text/create', name: 'Theater message', min: 0, max: 255, icon: 'mdi:message-text' }));
+  if (!hass.states[REPLY]) await step('Answer helper', () => hass.callWS({ type: 'input_text/create', name: 'Theater reply', min: 0, max: 255, icon: 'mdi:message-reply-text' }));
+  const options = sharedOptions(st);
+  if (!hass.states[SHARED]) await step('Shared message list', () => hass.callWS({ type: 'input_select/create', name: 'Theater messages', options, icon: 'mdi:format-list-bulleted' }));
+  else if (!sameSet(hass.states[SHARED].attributes.options || [], options)) await step('Shared message list', () => hass.callService('input_select', 'set_options', { entity_id: SHARED, options }));
+  await step('Messages, shortcuts and alerts rule', () => hass.callApi('POST', `config/automation/config/${EXTRA_ID}`, buildExtras(st, hass)));
   return { done, failed };
 }

@@ -23,5 +23,7 @@ export const icons = {
   left: (s) => wrap(svg`<path d="M14.5 6l-6 6 6 6"/>`, s),
   right: (s) => wrap(svg`<path d="M9.5 6l6 6-6 6"/>`, s),
   back: (s) => wrap(svg`<path d="M9 7l-4.5 4.5L9 16"/><path d="M4.5 11.5h9a5 5 0 0 1 0 10H12"/>`, s),
+  chat: (s) => wrap(svg`<path d="M4 6.5h16v10H9.5L4 20.5z"/>`, s),
+  search: (s) => wrap(svg`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>`, s),
   tv: (s) => wrap(svg`<rect x="3" y="5" width="18" height="11.5" rx="2"/><path d="M8.5 20h7"/>`, s),
 };

@@ -6,10 +6,11 @@ import { styles } from './styles.js';
 import './slider.js';
 import { ArtLoader } from './art.js';
 import { loadData, saveData } from './base.js';
+import { Notes, noteCss } from './notes.js';
 import { settingsOf, sceneVars, sceneDetail, sceneChanges } from './settings-model.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -123,7 +124,7 @@ class TheaterControlCard extends LitElement {
     _data: { state: true },
   };
 
-  static styles = styles;
+  static styles = [styles, noteCss];
 
   static getStubConfig() {
     return {};
@@ -131,6 +132,7 @@ class TheaterControlCard extends LitElement {
 
   constructor() {
     super();
+    this._notes = new Notes(this);
     this._config = DEFAULTS;
     this._view = 'playing';
     this._holding = false;
@@ -240,6 +242,7 @@ class TheaterControlCard extends LitElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    this._notes.check(hass);
     if (first) this._reloadData();
     else if (hasScript(hass) !== this._partsSeen || followEntity(hass) !== this._followAuto) this._applySettings();
     const ps = hass.states[this._config.entities.player];
@@ -543,7 +546,7 @@ class TheaterControlCard extends LitElement {
           <div class="rule"></div>
           ${this._renderLights()}
         </div>
-        ${this._renderEquip()} ${this._renderDark()}
+        ${this._renderEquip()} ${this._renderDark()} ${this._notes.render()}
       </div>
     `;
   }

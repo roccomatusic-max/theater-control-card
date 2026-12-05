@@ -662,6 +662,56 @@ export const extra = css`
   :host([compact]) .zone theater-control-slider {
     --tcs-height: 38px;
   }
+  .chipset {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .chip2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 15px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px var(--rule-2);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .chip2[aria-pressed='true'] {
+    background: var(--ink);
+    color: #0a0a0a;
+    box-shadow: none;
+  }
+  .sheet.house {
+    right: 0;
+    top: 64px;
+    width: min(520px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 22px;
+  }
+  .qm {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .qm .key {
+    min-height: 54px;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 0 16px;
+  }
+  @media (max-width: 760px) {
+    .pill-t {
+      display: none;
+    }
+    .qm {
+      grid-template-columns: 1fr;
+    }
+  }
 `;
 
 export const settingsCss = css`
@@ -825,6 +875,14 @@ export const settingsCss = css`
   }
   .dot.o {
     background: var(--lamp);
+  }
+  .dot.r {
+    background: #ff8f86;
+  }
+  mark {
+    background: rgba(255, 184, 102, 0.28);
+    color: inherit;
+    border-radius: 3px;
   }
   .foot {
     position: sticky;
@@ -1112,5 +1170,66 @@ export const settingsCss = css`
     .lockscreen {
       grid-column: 1 / -1;
     }
+  }
+  .find {
+    flex: 0 0 170px;
+    width: 170px;
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .sr {
+    flex-wrap: wrap;
+  }
+  .sr .t {
+    flex: 1 1 150px;
+  }
+  .sr .ctl {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+    flex-shrink: 1;
+  }
+  @container tcc (min-width: 900px) {
+    .find {
+      flex: none;
+      width: 100%;
+      margin-bottom: 8px;
+    }
+  }
+  .hit {
+    animation: hit 1.8s ease-out;
+    border-radius: 10px;
+  }
+  @keyframes hit {
+    0%,
+    40% {
+      background: rgba(255, 184, 102, 0.22);
+    }
+  }
+  .where {
+    font-size: 12.5px;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .steps {
+    margin: 0;
+    padding-left: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .steps b {
+    font-weight: 600;
+  }
+  .listed {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .sheet .scroll {
+    max-height: min(52vh, 460px);
+    overflow-y: auto;
   }
 `;

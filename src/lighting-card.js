@@ -3,6 +3,7 @@ import { TcBase } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
+import { Notes, noteCss } from './notes.js';
 import './slider.js';
 import { settingsOf } from './settings-model.js';
 import { AUTO_ID, buildAutomation, followEntity, isAdmin } from './parts.js';
@@ -74,13 +75,14 @@ class TheaterLightingCard extends TcBase {
     _swatch: { state: true },
     _pick: { state: true },
   };
-  static styles = [styles, extra];
+  static styles = [styles, extra, noteCss];
   static getStubConfig() {
     return {};
   }
 
   constructor() {
     super();
+    this._notes = new Notes(this);
     this._config = DEFAULTS;
     this._col = 'all';
     this._target = 'both';
@@ -555,7 +557,7 @@ class TheaterLightingCard extends TcBase {
           </div>
           ${this._renderSheet()}
         </section>
-        ${this._renderToast()}
+        ${this._renderToast()} ${this._notes.render()}
       </div>
     `;
   }

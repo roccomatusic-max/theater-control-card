@@ -3,6 +3,7 @@ import { TcBase } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
+import { Notes, noteCss, phones, phoneName, notify, speak, logNote } from './notes.js';
 import './slider.js';
 import { ArtLoader } from './art.js';
 
@@ -23,13 +24,14 @@ const DEFAULTS = {
 const STATUS = { Music: 'Playing music', Theater: 'Sound from the theater' };
 
 class TheaterBasementCard extends TcBase {
-  static properties = { ...TcBase.properties, _sheet: { state: true }, _holding: { state: true } };
-  static styles = [styles, extra];
+  static properties = { ...TcBase.properties, _sheet: { state: true }, _holding: { state: true }, _house: { state: true } };
+  static styles = [styles, extra, noteCss];
   static getStubConfig() {
     return {};
   }
   constructor() {
     super();
+    this._notes = new Notes(this);
     this._sheet = null;
     this._holding = false;
     this._art = new ArtLoader(this);
@@ -158,6 +160,7 @@ class TheaterBasementCard extends TcBase {
           </div>
           <div class="top-right">
             <span class="clock">${this._clock()}</span>
+            <button class="pill" aria-haspopup="dialog" @click=${() => (this._house = { to: 'all', say: this._stg.messages.sayHouse, text: '' })}>${icons.chat(20)}<span class="pill-t">Message the house</span></button>
             <button class="pill solid" aria-pressed=${allMuted} ?disabled=${!on.length} @click=${this._muteAll}>${icons.mute(20)}${allMuted ? 'Unmute all' : 'Mute all'}</button>
             <button
               class="hold ${this._holding ? 'holding' : ''}"
@@ -192,9 +195,52 @@ class TheaterBasementCard extends TcBase {
           </div>
         </div>
         <section class="zones" aria-label="Rooms">${this._rooms.map((r) => this._renderZone(r))}</section>
-        ${this._renderToast()}
+        ${this._renderHouse()} ${this._renderToast()} ${this._notes.render()}
       </div>
     `;
+  }
+
+  _renderHouse() {
+    const h = this._house;
+    if (!h) return nothing;
+    const st = this._stg;
+    const M = st.messages;
+    const mine = M.phones.filter((p) => phones(this._hass).includes(p));
+    const canSay = !!M.tts && M.houseSpeakers.length > 0;
+    const upd = (patch) => (this._house = { ...h, ...patch });
+    const close = () => (this._house = null);
+    const send = (text) => {
+      text = (text || '').trim();
+      if (!text) return;
+      const list = h.to === 'all' ? mine : [h.to];
+      const said = h.say && canSay;
+      if (!list.length && !said) return this._say('No phones are chosen yet. Open Settings, then Messages, then Goes to.');
+      notify(this._hass, list, text, { tag: 'tcc-house', actions: M.houseReplies.map((t, i) => ({ action: `TCC_R${i}`, title: t })) }, 'From the theater');
+      if (said) speak(this._hass, st, M.houseSpeakers, text);
+      logNote(this, { dir: 'out', t: text, f: h.to === 'all' ? 'everyone' : phoneName(h.to), n: Math.round(Date.now() / 1000) });
+      this._haptic('medium');
+      close();
+      this._say(list.length ? `Sent to ${list.length === 1 ? phoneName(list[0]) : `${list.length} phones`}${said ? ' and said out loud' : ''}` : 'Said out loud');
+    };
+    const last = (this._data.noteLog || [])[0];
+    return html`<div class="veil2" @click=${close}></div>
+      <div class="sheet house" role="dialog" aria-label="Message the house">
+        <div><p class="sheet-title" style="margin-bottom:2px">Message the house</p><span class="sub">${mine.length ? 'Sends a notification to the phones you pick' : 'No phones chosen yet. Add them in Settings, Messages.'}</span></div>
+        ${mine.length
+          ? html`<div class="chipset" style="justify-content:flex-start">
+              <button class="chip2" aria-pressed=${h.to === 'all'} @click=${() => upd({ to: 'all' })}>Everyone, ${mine.length} ${mine.length === 1 ? 'phone' : 'phones'}</button>
+              ${mine.length > 1 ? mine.map((p) => html`<button class="chip2" aria-pressed=${h.to === p} @click=${() => upd({ to: p })}>${phoneName(p)}</button>`) : nothing}
+            </div>`
+          : nothing}
+        <div class="qm">${M.house.map((t) => html`<button class="key" @click=${() => send(t)}>${t}</button>`)}</div>
+        <div style="display:flex;gap:8px">
+          <input class="field" aria-label="Type your own message" placeholder="Type your own" maxlength="120" .value=${h.text} @input=${(e) => upd({ text: e.target.value })} @keydown=${(e) => e.key === 'Enter' && send(h.text)} />
+          <button class="key go" style="flex:0 0 auto;padding:0 20px" ?disabled=${!h.text.trim()} @click=${() => send(h.text)}>Send</button>
+        </div>
+        <div class="setrow" style="border-top:0;padding:0"><div><b style="font-weight:550">Also say it out loud</b><br /><span class="sub">${canSay ? `Over ${M.houseSpeakers.length === 1 ? 'one speaker' : `${M.houseSpeakers.length} speakers`}` : 'Choose a voice and speakers in Settings, Messages'}</span></div>
+          <button class="switch" role="switch" aria-label="Also say it out loud" aria-checked=${!!(h.say && canSay)} ?disabled=${!canSay} @click=${() => upd({ say: !h.say })}></button></div>
+        ${last ? html`<span class="sub" style="border-top:1px solid var(--rule);padding-top:12px">Last: ${last.dir === 'out' ? `sent "${last.t}" to ${last.f}` : `"${last.t}" from ${last.f || 'the house'}`}</span>` : nothing}
+      </div>`;
   }
 
   _renderMusic() {

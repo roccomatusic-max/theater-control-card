@@ -43,6 +43,12 @@
     'media_player.lync_zone_5': ['Lync zone 5', 'other'], 'media_player.lync_zone_6': ['Lync zone 6', 'other'] };
   Object.entries(EXTRA).forEach(([id, [n]]) => (S[id] = id.startsWith('light') ? { state: 'off', attributes: { friendly_name: n, color_mode: 'color_temp', color_temp_kelvin: 2700, rgb_color: [255, 217, 168] } } : { state: 'off', attributes: { friendly_name: n, volume_level: 0.3, is_volume_muted: false, source: 'Music' } }));
   S['sun.sun'] = { state: 'below_horizon', attributes: {} };
+  S['person.me'] = { state: 'home', attributes: { friendly_name: 'Me', source: 'device_tracker.my_phone' } };
+  S['person.guest'] = { state: 'home', attributes: { friendly_name: 'Guest' } };
+  S['tts.home_assistant_voice'] = { state: 'unknown', attributes: { friendly_name: 'Home Assistant voice' } };
+  S['event.wall_button'] = { state: 'unknown', attributes: { friendly_name: 'Theater wall button', event_type: 'single' } };
+  S['binary_sensor.front_doorbell'] = { state: 'off', attributes: { friendly_name: 'Front doorbell' } };
+  const SERVICES = { notify: { mobile_app_my_phone: {}, mobile_app_kitchen_tablet: {}, mobile_app_family_phone: {} } };
   S['input_text.theater_scene'] = { state: 'Movie Night', attributes: {} };
   S['script.theater_scene'] = { state: 'off', attributes: {} };
   S['media_player.theater_receiver'].attributes.source_list = ['Apple TV', 'Game', 'Media Player', 'Phono'];
@@ -56,13 +62,15 @@
     const m = path.match(/^config\/(script|automation)\/config\/(.+)$/);
     if (!m) return;
     if (m[1] === 'script') S['script.' + m[2]] = S['script.' + m[2]] || { state: 'off', attributes: { friendly_name: CFG[path].alias } };
-    else S[AUTO] = { state: S[AUTO] ? S[AUTO].state : 'on', attributes: { id: m[2], friendly_name: CFG[path].alias } };
+    else { const id = m[2] === 'theater_control_follow' ? AUTO : 'automation.' + m[2]; S[id] = { state: S[id] ? S[id].state : 'on', attributes: { id: m[2], friendly_name: CFG[path].alias } }; }
   });
   applyCfg();
   if (CFG.__text) S['input_text.theater_scene'] = { state: 'Movie Night', attributes: { friendly_name: 'Theater scene' } };
+  Object.entries(CFG.__helpers || {}).forEach(([id, h]) => (S[id] = JSON.parse(JSON.stringify(h))));
   const saveCfg = () => { try { localStorage.setItem('tcc-preview-cfg', JSON.stringify(CFG)); } catch (e) {} };
   const callApi = (method, path, body) => {
     if (!/^config\/(script|automation)\/config\//.test(path)) return Promise.reject({ message: 'Not found' });
+    if (method === 'DELETE') { delete CFG[path]; delete S['script.' + path.split('/').pop()]; saveCfg(); setTimeout(push, 60); return Promise.resolve({ result: 'ok' }); }
     if (method === 'GET') return CFG[path] ? Promise.resolve(JSON.parse(JSON.stringify(CFG[path]))) : Promise.reject({ message: 'Resource not found' });
     CFG[path] = JSON.parse(JSON.stringify(body));
     saveCfg(); applyCfg(); setTimeout(push, 60);
@@ -76,7 +84,15 @@
   try { userData = JSON.parse(localStorage.getItem('tcc-preview-data')) || {}; } catch (e) {}
   const callWS = (m) => {
     if (m.type === 'frontend/get_user_data') return Promise.resolve({ value: userData });
-    if (m.type === 'input_text/create') { S['input_text.theater_scene'] = { state: '', attributes: { friendly_name: m.name } }; CFG.__text = true; saveCfg(); setTimeout(push, 60); return Promise.resolve({ id: 'theater_scene' }); }
+    if (m.type === 'input_text/create' || m.type === 'input_select/create') {
+      const slug = m.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      const id = m.type.split('/')[0] + '.' + slug;
+      if (slug === 'theater_scene') CFG.__text = true;
+      else { CFG.__helpers = CFG.__helpers || {}; CFG.__helpers[id] = { state: m.options ? m.options[0] : '', attributes: { friendly_name: m.name, ...(m.options ? { options: m.options } : {}) } }; }
+      S[id] = (CFG.__helpers && CFG.__helpers[id] && JSON.parse(JSON.stringify(CFG.__helpers[id]))) || { state: '', attributes: { friendly_name: m.name } };
+      saveCfg(); setTimeout(push, 60); return Promise.resolve({ id: slug });
+    }
+    if (m.type === 'tag/list') return Promise.resolve([{ id: 'a1b2c3', name: 'Theater door' }, { id: 'd4e5f6', name: 'Snack bar' }]);
     if (m.type === 'frontend/set_user_data') { userData = m.value; try { localStorage.setItem('tcc-preview-data', JSON.stringify(userData)); } catch (e) {} return Promise.resolve(); }
     return Promise.reject(new Error('unknown'));
   };
@@ -86,12 +102,12 @@
     return [f(0), f(8), f(4)];
   };
   const kRgb = (k) => (k <= 2300 ? [255, 184, 102] : k <= 3000 ? [255, 217, 168] : k <= 4200 ? [255, 240, 220] : [223, 233, 255]);
-  const set = (id, state, attrs) => { S[id] = { state: state ?? S[id].state, attributes: { ...S[id].attributes, ...(attrs || {}) } }; };
+  const set = (id, state, attrs) => { S[id] = { state: state ?? S[id].state, attributes: { ...S[id].attributes, ...(attrs || {}) }, last_updated: now(), last_changed: state != null && state !== S[id].state ? now() : S[id].last_changed }; };
   const syncCeiling = () => {
     const avg = CEIL.reduce((a, id) => a + (S[id].state === 'on' ? S[id].attributes.brightness || 255 : 0), 0) / CEIL.length;
     S['light.theater_ceiling'] = avg > 0 ? { state: 'on', attributes: { brightness: Math.round(avg) } } : { state: 'off', attributes: {} };
   };
-  const push = () => { syncCeiling(); const hass = { states: S, entities: ENT, user: { is_admin: true }, callService, callWS, callApi, hassUrl: (p) => p }; cards.forEach((c) => (c.hass = hass)); };
+  const push = () => { syncCeiling(); const hass = { states: S, entities: ENT, services: SERVICES, config: { version: 'preview' }, user: { is_admin: true, name: 'upstairs' }, callService, callWS, callApi, hassUrl: (p) => p }; cards.forEach((c) => (c.hass = hass)); };
   const light1 = (id, pct, data) => {
     const extra = {};
     if (data && data.hs_color) Object.assign(extra, { color_mode: 'hs', hs_color: data.hs_color, rgb_color: hslRgb(data.hs_color[0], data.hs_color[1]), color_temp_kelvin: null });
@@ -125,7 +141,15 @@
     'script.basement_music_everywhere': () => zones.forEach((z) => set(z, 'on', { source: 'Music' })),
     'script.basement_game_day': () => { zones.forEach((z) => set(z, 'on', { source: z.includes('kitchen') ? 'Theater' : S[z].attributes.source })); ['frame_tv', 'gym_tv', 'outdoor_tv'].forEach((t) => set(`media_player.${t}`, 'on', { source: 'cable', media_title: undefined, app_name: undefined })); set('media_player.lync_dining', 'on', { source: 'Frame TV' }); set('media_player.lync_gym', 'on', { source: 'Gym TV' }); set('media_player.lync_patio', 'on', { source: 'Outdoor TV' }); },
   };
+  const helperSave = (id) => { if (CFG.__helpers && CFG.__helpers[id]) { CFG.__helpers[id] = { state: S[id].state, attributes: S[id].attributes }; saveCfg(); } };
   function callService(domain, service, data) {
+    if (domain === 'notify') {
+      window.__mock.sent.push({ service, ...data });
+      const acts = (data.data && data.data.actions) || [];
+      if (acts[0] && /^TCC_R/.test(acts[0].action) && S['input_text.theater_reply']) setTimeout(() => { set('input_text.theater_reply', JSON.stringify({ h: 1, t: acts[0].title, n: Math.round(Date.now() / 1000) })); push(); }, 2600);
+      return Promise.resolve();
+    }
+    if (domain === 'tts' || domain === 'homeassistant') { window.__mock.sent.push({ service: domain + '.' + service, ...data }); return Promise.resolve(); }
     const ids = [].concat((data && data.entity_id) || []);
     ids.forEach((id) => {
       if (!S[id]) return;
@@ -134,7 +158,11 @@
         const curPct = cur ? Math.round(((S[id].attributes.brightness || 255) / 255) * 100) : 0;
         if (service === 'turn_off' || (service === 'toggle' && cur)) light(id, 0);
         else light(id, data.brightness_pct ?? (data.brightness != null ? Math.round(data.brightness / 2.55) : cur ? curPct : 60), data);
-      } else if (domain === 'input_boolean') set(id, S[id].state === 'on' ? 'off' : 'on');
+      } else if (domain === 'input_text') {
+        set(id, String(data.value));
+        if (id === 'input_text.theater_message' && S['automation.theater_control_extras']) { try { if (JSON.parse(data.value).a === 'pause') play(false); } catch (e) {} }
+      } else if (domain === 'input_select') { set(id, data.options ? data.options[0] : data.option, data.options ? { options: data.options } : {}); helperSave(id); }
+      else if (domain === 'input_boolean') set(id, S[id].state === 'on' ? 'off' : 'on');
       else if (domain === 'input_number') set(id, String(data.value));
       else if (domain === 'automation') set(id, S[id].state === 'on' ? 'off' : 'on');
       else if (domain === 'script' && (id === 'script.theater_scene' || id === 'script.theater_control_scene')) {
@@ -172,7 +200,8 @@
     push();
     return Promise.resolve();
   }
-  window.__mock = { S, set, light, lights, push, scenes, play, CEIL };
+  window.__mock = { S, set, light, lights, push, scenes, play, CEIL, sent: [] };
+  Object.keys(S).forEach((id) => (S[id].last_updated = S[id].last_updated || now()));
   cards.forEach((c) => c.setConfig(c.dataset.card === 'home' ? { dark_room_delay: 20 } : {}));
   light1('light.theater_sconces', 15); light1('light.theater_entry_sconces', 10);
   push();
@@ -181,5 +210,5 @@
   tabs.forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
   window.__show = show;
   const start = (location.hash || '').slice(1);
-  show(/^(lighting|basement|settings)$/.test(start) ? start : 'home');
+  show(/^(lighting|basement|settings|phone)$/.test(start) ? start : 'home');
 })();
