@@ -65,11 +65,13 @@ export function buildAutomation(st) {
     alias: 'Theater Control: lights follow the movie',
     description: NOTE,
     mode: 'restart',
-    triggers: [
-      { trigger: 'state', entity_id: st.entities.player, to: 'playing', id: 'play' },
-      { trigger: 'state', entity_id: st.entities.player, to: 'paused', for: { seconds: 1 }, id: 'pause' },
-    ],
-    conditions: [{ condition: 'state', entity_id: st.entities.receiver, state: 'on' }],
+    triggers: st.entities.player
+      ? [
+          { trigger: 'state', entity_id: st.entities.player, to: 'playing', id: 'play' },
+          { trigger: 'state', entity_id: st.entities.player, to: 'paused', for: { seconds: 1 }, id: 'pause' },
+        ]
+      : [{ trigger: 'event', event_type: 'theater_control_no_player_chosen' }],
+    conditions: st.entities.receiver ? [{ condition: 'state', entity_id: st.entities.receiver, state: 'on' }] : [],
     actions: [
       {
         choose: [
@@ -89,7 +91,7 @@ const ent = (id) => ({ entity_id: id });
 const allSconces = (st) => [...st.lighting.wall, ...st.lighting.entry];
 const allCeiling = (st) => [...st.lighting.columns.left, ...st.lighting.columns.center, ...st.lighting.columns.right];
 const lightsUp = (st) => [...lights(allCeiling(st), st.lighting.follow.pauseCeiling, 2), ...lights(allSconces(st), st.lighting.follow.pause, 2)];
-const vol = (st, dir) => [{ repeat: { count: 4, sequence: [{ action: `media_player.volume_${dir}`, target: ent(st.entities.receiver) }] } }];
+const vol = (st, dir) => !st.entities.receiver ? [] : [{ repeat: { count: 4, sequence: [{ action: `media_player.volume_${dir}`, target: ent(st.entities.receiver) }] } }];
 const runScene = (st, id) => {
   const sc = st.scenes.find((x) => x.id === id);
   return sc ? [{ action: `script.${SCRIPT_ID}`, data: sceneVars(sc, st) }] : [];
@@ -104,7 +106,7 @@ export const DO_OPTIONS = (st) => [
   ['none', 'Nothing'],
 ];
 const seqFor = (st, key) =>
-  key === 'playpause' ? [{ action: 'media_player.media_play_pause', target: ent(st.entities.player) }]
+  key === 'playpause' ? (st.entities.player ? [{ action: 'media_player.media_play_pause', target: ent(st.entities.player) }] : [])
   : key === 'lights' ? lightsUp(st)
   : key === 'volup' ? vol(st, 'up')
   : key === 'voldown' ? vol(st, 'down')
@@ -155,7 +157,7 @@ export function buildExtras(st, hass) {
       { condition: 'and', conditions: [isJson] },
       {
         choose: [
-          { conditions: [tmpl(`{{ ${msg}.a == 'pause' }}`)], sequence: [{ action: 'media_player.media_pause', target: ent(E.player) }, ...lightsUp(st)] },
+          { conditions: [tmpl(`{{ ${msg}.a == 'pause' }}`)], sequence: [...(E.player ? [{ action: 'media_player.media_pause', target: ent(E.player) }] : []), ...lightsUp(st)] },
           ...(M.tts && M.theaterSpeaker
             ? [{
                 conditions: [tmpl(`{{ ${msg}.a == 'speak' and (${M.dnd ? 'false' : 'true'} or not is_state('${E.player}', 'playing') or ${msg}.t in ${JSON.stringify(M.allow)}) }}`)],
@@ -178,14 +180,14 @@ export function buildExtras(st, hass) {
     const first = st.scenes.find((x) => x.id === t.first);
     choose.push(on(`tag${i}`, [{ if: [tmpl(`{{ is_state('${SCENE_TEXT}', ${JSON.stringify(first ? first.name : '')}) }}`)], then: runScene(st, t.second), else: runScene(st, t.first) }]));
   });
-  if (SC.nowPlaying && ph.length) {
+  if (SC.nowPlaying && ph.length && E.player) {
     triggers.push({ trigger: 'state', entity_id: E.player, to: 'playing', for: { seconds: 20 }, id: 'play' }, { trigger: 'state', entity_id: E.player, from: 'playing', for: { minutes: 2 }, id: 'stop' });
     choose.push(
-      on('play', [{ condition: 'state', entity_id: E.receiver, state: 'on' }, ...say(ph, `{{ state_attr('${E.player}', 'media_title') or 'Playing' }}`, { tag: 'tcc-now', actions: NOW_ACTIONS.map(([action, title]) => ({ action, title })) })]),
+      on('play', [...(E.receiver ? [{ condition: 'state', entity_id: E.receiver, state: 'on' }] : []), ...say(ph, `{{ state_attr('${E.player}', 'media_title') or 'Playing' }}`, { tag: 'tcc-now', actions: NOW_ACTIONS.map(([action, title]) => ({ action, title })) })]),
       on('stop', say(ph, 'clear_notification', { tag: 'tcc-now' }))
     );
   }
-  if (SC.live && ph.length) {
+  if (SC.live && ph.length && E.player) {
     const p = E.player;
     const title = `state_attr('${p}', 'media_title') or 'Playing'`;
     const dur = `(state_attr('${p}', 'media_duration') or 0)`;
@@ -216,7 +218,7 @@ export function buildExtras(st, hass) {
       on('live_off', say(ph, 'clear_notification', { tag: 'tcc-live' }))
     );
   }
-  if (SC.leave) {
+  if (SC.leave && E.projector) {
     SC.people.forEach((p, i) => {
       const svc = personPhone(hass, p);
       if (!svc) return;

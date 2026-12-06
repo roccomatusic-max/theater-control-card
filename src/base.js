@@ -2,7 +2,7 @@ import { LitElement, html, nothing } from 'lit';
 import displayFont from '@fontsource-variable/bodoni-moda/files/bodoni-moda-latin-opsz-normal.woff2';
 import sansFont from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2';
 
-import { settingsOf } from './settings-model.js';
+import { settingsOf, seeStates } from './settings-model.js';
 
 const DATA_KEY = 'theater_control';
 const DOWN = ['off', 'standby', 'unavailable', 'unknown'];
@@ -33,17 +33,66 @@ export async function loadData(hass) {
     return {};
   }
 }
-export async function saveData(hass, data) {
-  try {
-    localStorage.setItem(`tcc:${DATA_KEY}`, JSON.stringify(data));
-  } catch (_) {}
-  window.dispatchEvent(new CustomEvent('tcc-data', { detail: data }));
-  try {
-    await hass.callWS({ type: 'frontend/set_user_data', key: DATA_KEY, value: data });
-    return true;
-  } catch (_) {
-    return false;
+/* A save changes only the keys it names, on top of whatever Home Assistant holds right now.
+   Another screen that has been open for days can no longer write its old copy over newer settings. */
+export function mergeData(latest, patch) {
+  if (patch.__all) {
+    const all = { ...patch };
+    delete all.__all;
+    return all;
   }
+  const out = { ...(latest || {}) };
+  Object.keys(patch).forEach((k) => {
+    if (k === '__replace') return;
+    if (patch[k] === undefined) delete out[k];
+    else if (k === 'settings' && !patch.__replace) out.settings = { ...(out.settings || {}), ...patch.settings };
+    else out[k] = patch[k];
+  });
+  return out;
+}
+const readLocal = () => {
+  try {
+    return JSON.parse(localStorage.getItem(`tcc:${DATA_KEY}`)) || {};
+  } catch (_) {
+    return {};
+  }
+};
+let chain = Promise.resolve();
+export function saveData(hass, patch, local) {
+  const run = async () => {
+    let latest = null;
+    try {
+      const r = await hass.callWS({ type: 'frontend/get_user_data', key: DATA_KEY });
+      latest = (r && r.value) || null;
+    } catch (_) {}
+    const data = mergeData(latest || local || readLocal(), patch);
+    try {
+      localStorage.setItem(`tcc:${DATA_KEY}`, JSON.stringify(data));
+    } catch (_) {}
+    window.dispatchEvent(new CustomEvent('tcc-data', { detail: data }));
+    let ok = true;
+    try {
+      await hass.callWS({ type: 'frontend/set_user_data', key: DATA_KEY, value: data });
+      /* Read it back, so "Saved" is only ever said when Home Assistant really holds it. */
+      const r = await hass.callWS({ type: 'frontend/get_user_data', key: DATA_KEY });
+      ok = JSON.stringify((r && r.value) || null) === JSON.stringify(data);
+    } catch (_) {
+      ok = false;
+    }
+    return { ok, data };
+  };
+  chain = chain.then(run, run);
+  return chain;
+}
+/* Keep every open screen in step: listen for changes where Home Assistant offers it. */
+export function watchData(hass) {
+  if (window.__tccWatch || !hass.connection || !hass.connection.subscribeMessage) return;
+  window.__tccWatch = true;
+  try {
+    Promise.resolve(
+      hass.connection.subscribeMessage((m) => m && m.value && window.dispatchEvent(new CustomEvent('tcc-data', { detail: m.value })), { type: 'frontend/subscribe_user_data', key: DATA_KEY })
+    ).catch(() => {});
+  } catch (_) {}
 }
 
 export class TcBase extends LitElement {
@@ -72,7 +121,12 @@ export class TcBase extends LitElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first) this._reload();
+    seeStates(hass.states);
+    if (first) {
+      this._setFor = null;
+      this._reload();
+      watchData(hass);
+    }
     if (this._notes) this._notes.check(hass);
     const sig = this._watched.map((id) => hass.states[id]);
     if (sig.length !== this._sig.length || sig.some((s, i) => s !== this._sig[i])) {
@@ -92,13 +146,15 @@ export class TcBase extends LitElement {
 
   async _reload() {
     if (!this._hass) return;
-    this._data = await loadData(this._hass);
+    const data = await loadData(this._hass);
+    if (JSON.stringify(data) !== JSON.stringify(this._data)) this._data = data;
   }
   async _saveData(patch) {
-    this._data = { ...this._data, ...patch };
-    const ok = await saveData(this._hass, this._data);
-    if (!ok) this._say('Saved on this device only. Home Assistant did not accept it.');
-    return ok;
+    this._data = mergeData(this._data, patch);
+    const r = await saveData(this._hass, patch, this._data);
+    this._data = r.data;
+    if (!r.ok) this._say('Not saved in Home Assistant. It is kept on this device only, so check the connection and save again.');
+    return r.ok;
   }
 
   connectedCallback() {
@@ -107,6 +163,7 @@ export class TcBase extends LitElement {
     window.addEventListener('tcc-data', this._onData);
     document.addEventListener('visibilitychange', this._onVisible);
     this._timer = setInterval(() => (this._tick = Date.now()), 5000);
+    this._poll = setInterval(() => document.visibilityState === 'visible' && !this._dirty && this._reload(), 60000);
     if (typeof ResizeObserver !== 'undefined') {
       this._ro = new ResizeObserver(() => this._measure());
       this._ro.observe(this);
@@ -119,6 +176,7 @@ export class TcBase extends LitElement {
     window.removeEventListener('tcc-data', this._onData);
     document.removeEventListener('visibilitychange', this._onVisible);
     clearInterval(this._timer);
+    clearInterval(this._poll);
     if (this._ro) this._ro.disconnect();
   }
   firstUpdated() {

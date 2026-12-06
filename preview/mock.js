@@ -80,10 +80,23 @@
   const ENT = {};
   Object.keys(S).forEach((id) => (ENT[id] = { platform: CEIL.includes(id) ? 'wiz' : EXTRA[id] ? EXTRA[id][1] : id.includes('sconce') ? 'hue' : 'other' }));
   const cards = [...document.querySelectorAll('[data-card]')];
-  let userData = {};
-  try { userData = JSON.parse(localStorage.getItem('tcc-preview-data')) || {}; } catch (e) {}
+  /* The preview arrives with its demo devices already chosen. Add ?empty to the address to see a brand-new install. */
+  const colIds = (p) => [1, 2, 3, 4].map((n) => 'light.theater_ceiling_' + p + n);
+  const DEMO = { settings: {
+    entities: { projector: 'media_player.theater_projector', receiver: 'media_player.theater_receiver', player: 'media_player.theater_apple_tv', remote: 'remote.theater_apple_tv', music: 'media_player.basement_music' },
+    lighting: { columns: { left: colIds('l'), center: colIds('c'), right: colIds('r') }, wall: ['light.theater_sconces'], entry: ['light.theater_entry_sconces'] },
+    basement: { rooms: [
+      { id: 'kitchen', name: 'Kitchen', zone: 'media_player.lync_kitchen', limit: 60, tv: null, sources: { Music: 'Music', Theater: 'Theater' } },
+      { id: 'dining', name: 'Dining and dry bar', zone: 'media_player.lync_dining', limit: 60, tv: { name: 'Frame TV', entity: 'media_player.frame_tv' }, sources: { Music: 'Music', TV: 'Frame TV', Theater: 'Theater' } },
+      { id: 'gym', name: 'Gym', zone: 'media_player.lync_gym', limit: 70, tv: { name: 'Gym TV', entity: 'media_player.gym_tv' }, sources: { Music: 'Music', TV: 'Gym TV', Theater: 'Theater' } },
+      { id: 'patio', name: 'Patio', zone: 'media_player.lync_patio', limit: 50, tv: { name: 'Outdoor TV', entity: 'media_player.outdoor_tv' }, sources: { Music: 'Music', TV: 'Outdoor TV', Theater: 'Theater' } },
+    ] },
+  } };
+  let userData = null;
+  try { userData = JSON.parse(localStorage.getItem('tcc-preview-data')); } catch (e) {}
+  if (!userData) userData = location.search.includes('empty') || LEGACY ? {} : DEMO;
   const callWS = (m) => {
-    if (m.type === 'frontend/get_user_data') return Promise.resolve({ value: userData });
+    if (m.type === 'frontend/get_user_data') return Promise.resolve({ value: JSON.parse(JSON.stringify(userData)) });
     if (m.type === 'input_text/create' || m.type === 'input_select/create') {
       const slug = m.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
       const id = m.type.split('/')[0] + '.' + slug;
@@ -93,7 +106,7 @@
       saveCfg(); setTimeout(push, 60); return Promise.resolve({ id: slug });
     }
     if (m.type === 'tag/list') return Promise.resolve([{ id: 'a1b2c3', name: 'Theater door' }, { id: 'd4e5f6', name: 'Snack bar' }]);
-    if (m.type === 'frontend/set_user_data') { userData = m.value; try { localStorage.setItem('tcc-preview-data', JSON.stringify(userData)); } catch (e) {} return Promise.resolve(); }
+    if (m.type === 'frontend/set_user_data') { userData = JSON.parse(JSON.stringify(m.value)); try { localStorage.setItem('tcc-preview-data', JSON.stringify(userData)); } catch (e) {} return Promise.resolve(); }
     return Promise.reject(new Error('unknown'));
   };
   const hslRgb = (h, s) => {
@@ -201,6 +214,7 @@
     return Promise.resolve();
   }
   window.__mock = { S, set, light, lights, push, scenes, play, CEIL, sent: [] };
+  window.__mock.userData = (v) => (v === undefined ? userData : (userData = v));
   Object.keys(S).forEach((id) => (S[id].last_updated = S[id].last_updated || now()));
   cards.forEach((c) => c.setConfig(c.dataset.card === 'home' ? { dark_room_delay: 20 } : {}));
   light1('light.theater_sconces', 15); light1('light.theater_entry_sconces', 10);

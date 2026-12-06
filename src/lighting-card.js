@@ -123,12 +123,14 @@ class TheaterLightingCard extends TcBase {
     this._auto = this._hass ? followEntity(this._hass) : undefined;
     const e = k.entities;
     const ents = this._auto ? [e.player, e.projector, this._auto] : Object.values(e);
+    this._unsetLights = !Object.values(this._ids).flat().length;
     this._watched = [...ents, ...Object.values(this._ids).flat(), ...custom, 'sun.sun'].filter(Boolean);
     this._sig = [];
   }
   /* Saved settings win over the dashboard file. */
   _settingsChanged(st) {
-    const L = st.saved.lighting || {};
+    const L = st.legacy ? st.saved.lighting || {} : st.lighting;
+    if (!st.legacy) this._config = { ...this._config, entities: { player: st.entities.player, projector: st.entities.projector } };
     this._ids = {
       left: L.columns ? st.lighting.columns.left : this._baseIds.left,
       center: L.columns ? st.lighting.columns.center : this._baseIds.center,
@@ -233,6 +235,7 @@ class TheaterLightingCard extends TcBase {
     return `Ceiling ${ceil ? `${ceil}%` : 'off'}, sconces ${sc ? `${sc}%` : 'off'}`;
   }
   _lookActive(l) {
+    if (this._unsetLights) return false;
     return Object.entries(this._ids).every(([g, ids]) => !ids.length || l.levels?.[g] == null || Math.abs(this._pct(ids) - l.levels[g]) <= 1);
   }
   async _saveLook(name) {
@@ -346,7 +349,7 @@ class TheaterLightingCard extends TcBase {
     const cur = this._stg.lighting.follow;
     const follow = { ...cur, [key]: Math.max(min, Math.min(max, cur[key] + delta)) };
     const saved = (this._data && this._data.settings) || {};
-    await this._saveData({ settings: { ...saved, lighting: { ...(saved.lighting || {}), follow } } });
+    await this._saveData({ settings: { lighting: { ...(saved.lighting || {}), follow } } });
     if (!isAdmin(this._hass)) return this._say('Saved, but only an admin login can update the rule');
     try {
       await this._hass.callApi('POST', `config/automation/config/${AUTO_ID}`, buildAutomation({ ...settingsOf(this._data), entities: { ...settingsOf(this._data).entities } }));
@@ -444,7 +447,7 @@ class TheaterLightingCard extends TcBase {
           @slide=${(e) => this._slide(ids, e.detail.value, false)}
           @commit=${(e) => this._slide(ids, e.detail.value, true)}
         >
-          <div class="bar-label ${pct > 0 ? 'lit' : ''}"><span>${name}</span><span>${!ids.some((i) => this._st(i)) ? 'Not linked' : !ok ? 'Offline' : pct > 0 ? `${pct}%` : 'Off'}</span></div>
+          <div class="bar-label ${pct > 0 ? 'lit' : ''}"><span>${name}</span><span>${!ids.some((i) => this._st(i)) ? 'Not chosen' : !ok ? 'Offline' : pct > 0 ? `${pct}%` : 'Off'}</span></div>
         </theater-control-slider>
         <button class="toggle lamp" aria-label=${`${label} on or off`} aria-pressed=${pct > 0} ?disabled=${!ok} @click=${() => this._toggle(ids, label)}>${icons.bulb(22)}</button>
       </div>`;
@@ -455,7 +458,7 @@ class TheaterLightingCard extends TcBase {
         <header class="top">
           <div class="brand">
             <h1>Lighting</h1>
-            <span class="mode">${st.display.title || c.title}${missing ? html`<span style="color:var(--lamp);margin-left:10px">${missing} not linked</span>` : nothing}</span>
+            <span class="mode">${st.display.title || c.title}${this._unsetLights ? html`<span style="color:var(--lamp);margin-left:10px">No lights chosen yet. Add them in Settings, Lighting.</span>` : missing ? html`<span style="color:var(--lamp);margin-left:10px">${missing} not answering</span>` : nothing}</span>
           </div>
           <div class="top-right">
             <span class="clock">${this._clock()}</span>
@@ -661,7 +664,7 @@ class TheaterLightingCard extends TcBase {
                 <b>${Math.round(Number(s.state))}${unit}</b>
                 <button aria-label=${`${label} up`} @click=${() => this._num(key, step, min, max)}>${icons.plus(20)}</button>
               </div>`
-            : html`<span class="sub">Not linked</span>`}
+            : html`<span class="sub">Not chosen</span>`}
         </div>`;
       };
       const F = this._stg.lighting.follow;

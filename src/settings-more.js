@@ -3,6 +3,7 @@ import { ACTS, phones, phoneName, notesHere, setNotesHere } from './notes.js';
 import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION } from './parts.js';
 
 export const CHANGELOG = [
+  ['1.7', 'Saving is safer: a screen left open can no longer undo newer settings, and every save is checked. No more example device names; every slot starts empty until you choose.'],
   ['1.6', 'A Live Activity on the iPhone lock screen while a movie plays.'],
   ['1.5', 'Notes between the house and the theater, with answers. Shortcuts for Siri, the lock screen, tap tags and a wall button. Search in Settings, with undo for recent changes. A health page, a support snapshot and phone alerts.'],
   ['1.4', 'One-tap Set up with no files to upload. Artwork now retries until it loads.'],
@@ -113,7 +114,7 @@ export function installMore(C) {
         out.push({ t, sec, key, id, label: (n || o).name || 'Item', text, old: o || null });
       });
     };
-    this._touched.forEach((sec) => {
+    this._changed.forEach((sec) => {
       const a = before[sec];
       const b = after[sec];
       if (a === undefined || same(a, b)) return;

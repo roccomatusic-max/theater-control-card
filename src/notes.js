@@ -75,8 +75,9 @@ export function logNote(host, entry) {
   if (window.__tccLogged.has(key)) return;
   window.__tccLogged.add(key);
   const data = host._data || {};
-  host._data = { ...data, noteLog: [entry, ...(data.noteLog || [])].slice(0, 20) };
-  saveData(host._hass, host._data);
+  const noteLog = [entry, ...(data.noteLog || [])].slice(0, 20);
+  host._data = { ...data, noteLog };
+  saveData(host._hass, { noteLog }, host._data);
 }
 
 export class Notes {

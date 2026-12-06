@@ -50,13 +50,14 @@ class TheaterBasementCard extends TcBase {
   }
   _rewatch() {
     const k = this._config;
-    this._watched = [k.entities.music, ...this._rooms.flatMap((r) => [r.zone, r.tv && r.tv.entity]), ...k.shortcuts.map((s) => s.script), 'sun.sun'].filter(Boolean);
+    this._watched = [this._legacy === false ? this._music : k.entities.music, ...this._rooms.flatMap((r) => [r.zone, r.tv && r.tv.entity]), ...k.shortcuts.map((s) => s.script).filter((id) => this._legacy !== false || (this._hass && this._hass.states[id])), 'sun.sun'].filter(Boolean);
     this._sig = [];
   }
   _settingsChanged(st) {
     const B = st.saved.basement || {};
-    this._rooms = (B.rooms ? st.basement.rooms : this._baseRooms).filter((r) => !r.hidden);
-    this._music = st.saved.entities && st.saved.entities.music;
+    this._rooms = (B.rooms || !st.legacy ? st.basement.rooms : this._baseRooms).filter((r) => !r.hidden);
+    this._music = st.legacy ? st.saved.entities && st.saved.entities.music : st.entities.music;
+    this._legacy = st.legacy;
     this._muteSkip = st.basement.muteSkip || [];
     this._rewatch();
   }
@@ -135,7 +136,7 @@ class TheaterBasementCard extends TcBase {
   }
   _tvText(tv) {
     const s = this._st(tv.entity);
-    if (!s) return 'Not linked';
+    if (!s) return 'Not chosen';
     if (!this._up(s)) return 'Offline';
     if (!this._isOn(s)) return 'Off';
     const a = s.attributes;
@@ -156,7 +157,7 @@ class TheaterBasementCard extends TcBase {
         <header class="top">
           <div class="brand">
             <h1>${c.title}</h1>
-            <span class="mode">${on.length} of ${this._rooms.length} rooms playing${missing ? html`<span style="color:var(--lamp);margin-left:10px">${missing} not linked</span>` : nothing}</span>
+            <span class="mode">${on.length} of ${this._rooms.length} rooms playing${missing ? html`<span style="color:var(--lamp);margin-left:10px">${missing} not answering</span>` : nothing}</span>
           </div>
           <div class="top-right">
             <span class="clock">${this._clock()}</span>
@@ -178,7 +179,7 @@ class TheaterBasementCard extends TcBase {
         </header>
         <div class="col bs-left">${this._renderMusic()}
           <div class="acts">
-            ${c.shortcuts.map((s) => {
+            ${c.shortcuts.filter((s) => this._legacy !== false || this._st(s.script)).map((s) => {
               const st = this._st(s.script);
               return html`<button
                 class="act"
@@ -189,12 +190,12 @@ class TheaterBasementCard extends TcBase {
                   this._say(`Starting ${s.name}`);
                 }}
               >
-                <b>${s.name}</b><small>${st ? s.detail : 'Not linked yet'}</small>
+                <b>${s.name}</b><small>${st ? s.detail : 'Not chosen yet'}</small>
               </button>`;
             })}
           </div>
         </div>
-        <section class="zones" aria-label="Rooms">${this._rooms.map((r) => this._renderZone(r))}</section>
+        <section class="zones" aria-label="Rooms">${this._rooms.length ? this._rooms.map((r) => this._renderZone(r)) : html`<p class="sub" style="padding:8px 4px">No rooms yet. Open the Settings tab, go to Basement, and tap Add next to Add a room.</p>`}</section>
         ${this._renderHouse()} ${this._renderToast()} ${this._notes.render()}
       </div>
     `;
@@ -245,7 +246,7 @@ class TheaterBasementCard extends TcBase {
 
   _renderMusic() {
     const c = this._config;
-    const musicId = this._music || c.entities.music;
+    const musicId = this._legacy === false ? this._music : this._music || c.entities.music;
     const m = this._st(musicId);
     const live = m && ['playing', 'paused'].includes(m.state) && m.attributes.media_title;
     const playing = m && m.state === 'playing';
@@ -265,7 +266,7 @@ class TheaterBasementCard extends TcBase {
       <span class="app from">Music</span>
       ${url ? html`<img class="art-sq" src=${url} alt="" />` : nothing}
       <div>
-        <h2 class="title">${!m ? 'Music is not linked' : live ? m.attributes.media_title : 'Nothing playing'}</h2>
+        <h2 class="title">${!m ? 'No music player chosen' : live ? m.attributes.media_title : 'Nothing playing'}</h2>
         ${live && (m.attributes.media_artist || m.attributes.media_album_name) ? html`<p class="sub" style="font-size:16px;color:var(--ink)">${m.attributes.media_artist || m.attributes.media_album_name}</p>` : nothing}
         <p class="ends">${!m ? 'Add the music player in the card settings.' : live ? where : 'Start something in the Sonos app and it shows up here.'}</p>
       </div>
@@ -283,7 +284,7 @@ class TheaterBasementCard extends TcBase {
     const key = this._srcKey(r);
     const vol = this._vol(r);
     const muted = on && s.attributes.is_volume_muted;
-    const status = !s ? 'Not linked' : !this._up(s) ? 'Offline' : !on ? 'Off' : muted ? 'Muted' : key === 'TV' && r.tv ? `Sound from the ${r.tv.name}` : STATUS[key] || 'On';
+    const status = !s ? 'Not chosen' : !this._up(s) ? 'Offline' : !on ? 'Off' : muted ? 'Muted' : key === 'TV' && r.tv ? `Sound from the ${r.tv.name}` : STATUS[key] || 'On';
     const tvS = r.tv && this._st(r.tv.entity);
     const open = this._sheet && this._sheet.zone === r.zone;
     return html`<div class="zone ${on ? '' : 'off'}">
@@ -353,7 +354,7 @@ class TheaterBasementCard extends TcBase {
               this._sheet = null;
             }}
           >
-            ${!tvS ? 'Not linked' : on ? 'Turn TV off' : 'Turn TV on'}
+            ${!tvS ? 'Not chosen' : on ? 'Turn TV off' : 'Turn TV on'}
           </button>
         </div>
       </div>`;

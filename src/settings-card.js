@@ -1,14 +1,14 @@
 import { html, svg, nothing } from 'lit';
-import { TcBase } from './base.js';
+import { TcBase, watchData } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra, settingsCss } from './extra.js';
-import { SET_DEFAULTS, SECTIONS, settingsOf } from './settings-model.js';
+import { SET_DEFAULTS, SECTIONS, settingsOf, seeStates } from './settings-model.js';
 import './slider.js';
 import { partsStatus, installParts, isAdmin, followEntity, hasOldYaml } from './parts.js';
 import { installMore } from './settings-more.js';
 
-const VERSION = '1.6';
+const VERSION = '1.7';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -67,6 +67,7 @@ class TheaterSettingsCard extends TcBase {
     this._draft = null;
     this._dirty = false;
     this._touched = new Set();
+    this._changed = new Set();
     this._sheet = null;
     this._scene = 'movie';
     this._unlocked = false;
@@ -80,7 +81,12 @@ class TheaterSettingsCard extends TcBase {
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
-    if (first) this._reload().then(() => this._refreshParts());
+    seeStates(h.states);
+    if (first) {
+      this._setFor = null;
+      watchData(h);
+      this._reload().then(() => this._refreshParts());
+    }
     this.requestUpdate();
   }
   async _refreshParts() {
@@ -112,13 +118,15 @@ class TheaterSettingsCard extends TcBase {
       delete st.saved;
       /* Sections never saved here start from what the dashboard file says, as last seen on this device. */
       const base = (k) => { try { return JSON.parse(localStorage.getItem(`tcc:base:${k}`)) || {}; } catch (_) { return {}; } };
-      if (!saved.entities) st.entities = { ...st.entities, ...(base('home').entities || {}), ...(base('basement').entities || {}) };
-      if (!saved.theater) st.theater = { ...st.theater, ...(base('home').theater || {}) };
-      if (!saved.lighting) st.lighting = { ...st.lighting, ...base('lighting') };
-      if (!saved.basement && base('basement').rooms) st.basement = { ...st.basement, rooms: base('basement').rooms };
+      const old = st.legacy;
+      if (old && !saved.entities) st.entities = { ...st.entities, ...(base('home').entities || {}), ...(base('basement').entities || {}) };
+      if (old && !saved.theater) st.theater = { ...st.theater, ...(base('home').theater || {}) };
+      if (old && !saved.lighting) st.lighting = { ...st.lighting, ...base('lighting') };
+      if (old && !saved.basement && base('basement').rooms) st.basement = { ...st.basement, rooms: base('basement').rooms };
       this._draft = st;
       this._orig = clone(st);
       this._touched = new Set(Object.keys((this._data && this._data.settings) || {}));
+      this._changed = new Set();
     }
     return this._draft;
   }
@@ -127,13 +135,15 @@ class TheaterSettingsCard extends TcBase {
     if (key == null) d[sec] = value;
     else d[sec] = { ...d[sec], [key]: value };
     this._touched.add(sec);
+    this._changed.add(sec);
     this._dirty = true;
     this._draft = { ...d };
   }
   async _save(opt) {
     const undo = opt && opt.undo;
     const settings = {};
-    SECTIONS.forEach((k) => this._touched.has(k) && (settings[k] = clone(this.d[k])));
+    /* Only the sections changed in this sitting are written, so nothing else can be disturbed. */
+    SECTIONS.forEach((k) => this._changed.has(k) && (settings[k] = clone(this.d[k])));
     const old = this._data.changes || [];
     const changes = undo ? old.filter((c) => !(c.t === undo.t && c.label === undo.label && c.sec === undo.sec)) : [...this._diff(this._orig || {}, this.d), ...old].slice(0, 12);
     this._dirty = false;
@@ -213,7 +223,7 @@ class TheaterSettingsCard extends TcBase {
     return g ? g[0] : '';
   }
   _pick({ title, crumb, domains, multi, selected = [], flash, done, hide, noun }) {
-    this._sheet = { type: 'pick', title, crumb, domains, multi, sel: new Set(selected), flash, done, hide, noun, filter: 'all', q: '' };
+    this._sheet = { type: 'pick', title, crumb, domains, multi, sel: new Set(selected.filter((id) => this._hass.states[id])), flash, done, hide, noun, filter: 'all', q: '' };
   }
   _setCeiling(ids) {
     const per = Math.ceil(ids.length / 3) || 1;
@@ -283,7 +293,7 @@ class TheaterSettingsCard extends TcBase {
         this._pick({ title: `Choose the ${label.toLowerCase()}`, crumb: 'Devices', domains, multi: false, selected: s ? [id] : [], done: (ids) => ids[0] && this._put('entities', key, ids[0]) });
       return this._row(
         label,
-        !s ? 'Not found in Home Assistant. Tap Choose to pick it.' : ok ? `${this._name(id)}, responding` : `${this._name(id)}, linked but not answering`,
+        !id ? 'Not chosen yet. Tap Choose to pick it.' : !s ? 'Chosen, but Home Assistant no longer has it. Tap Choose to pick another.' : ok ? `${this._name(id)}, responding` : `${this._name(id)}, linked but not answering`,
         html`${key === 'receiver' && ok
             ? html`<button
                 class="val"
@@ -466,7 +476,8 @@ class TheaterSettingsCard extends TcBase {
     const set = (k) => (v) => this._put('lighting', k, v);
     const edit = (name, ids, done) => this._pick({ title: 'Add or remove lights', crumb: `Lighting, ${name}`, domains: ['light'], multi: true, selected: ids, flash: true, done });
     const del = (name, fn) => html`<button class="val red" @click=${() => this._confirm(`Delete ${name}?`, 'Only the grouping is removed. The lights stay in Home Assistant and can go in another group.', 'Delete group', fn)}>Delete</button>`;
-    const grp = (name, ids, done, clear) => this._row(name, `${ids.length} ${ids.length === 1 ? 'light' : 'lights'}`, html`<button class="val" @click=${() => edit(name, ids, done)}>Edit</button>${del(name, clear)}`);
+    const count = (ids) => { const gone = ids.filter((id) => !this._st(id)).length; return !ids.length ? 'No lights chosen yet' : `${ids.length} ${ids.length === 1 ? 'light' : 'lights'}${gone ? `, ${gone} not found in Home Assistant` : ''}`; };
+    const grp = (name, ids, done, clear) => this._row(name, count(ids), html`<button class="val" @click=${() => edit(name, ids, done)}>Edit</button>${del(name, clear)}`);
     const num = (key, label, opt) => {
       const id = `input_number.theater_follow_${key}`;
       const s = this._st(id);
@@ -477,7 +488,7 @@ class TheaterSettingsCard extends TcBase {
       <div class="stack">
         ${this._card(
           'Layout',
-          this._row('Ceiling', `3 columns, ${ceil.length} ${ceil.length === 1 ? 'light' : 'lights'}`, html`<button class="val go" ?disabled=${!ceil.length} @click=${() => this._openPlace()}>Place lights</button>`),
+          this._row('Ceiling layout', ceil.length ? `3 columns, ${ceil.length} ${ceil.length === 1 ? 'light' : 'lights'}` : 'Choose the ceiling lights under Groups first', html`<button class="val go" ?disabled=${!ceil.length} @click=${() => this._openPlace()}>Place lights</button>`),
           this._row('Screen side off', 'Lights at the screen end of each column', this._stepper(L.screenSide, set('screenSide'), { step: 1, min: 1, max: 4, label: 'Screen side lights' }))
         )}
         ${this._card(
@@ -762,7 +773,7 @@ class TheaterSettingsCard extends TcBase {
         )}
         ${this._card(
           'Reset',
-          this._row('Reset this device list and options', 'Returns every setting to how it shipped. Looks are kept.', html`<button class="val red" @click=${() => this._confirm('Reset every setting?', 'Devices, scenes, rooms and options go back to how they shipped. Your saved looks are kept.', 'Reset', async () => { this._dirty = false; await this._saveData({ settings: {} }); this._draft = null; this._say('Settings reset'); })}>Reset</button>`)
+          this._row('Reset this device list and options', 'Returns every setting to how it shipped. Looks are kept.', html`<button class="val red" @click=${() => this._confirm('Reset every setting?', 'Devices, scenes, rooms and options go back to how they shipped. Your saved looks are kept.', 'Reset', async () => { this._dirty = false; await this._saveData({ settings: {}, __replace: true }); this._draft = null; this._say('Settings reset'); })}>Reset</button>`)
         )}
         ${this._card('About', this._row('Theater Control', `Version ${VERSION}`, html`<button class="val" @click=${() => (this._sheet = { type: 'news' })}>What's new</button>`))}
       </div>
@@ -817,8 +828,7 @@ class TheaterSettingsCard extends TcBase {
               const j = JSON.parse(sh.text);
               if (j.app !== 'theater-control' || typeof j.data !== 'object') throw new Error('x');
               this._dirty = false;
-              this._data = {};
-              await this._saveData(j.data);
+              await this._saveData({ ...j.data, __all: true });
               this._draft = null;
               this._sheet = null;
               this._say('Restored');
@@ -833,7 +843,7 @@ class TheaterSettingsCard extends TcBase {
         ${looks
           ? looks.map((l) => html`<div class="setrow"><span>${l.name}</span><button class="val red" @click=${() => this._saveData({ looks: looks.filter((x) => x.id !== l.id) })}>Delete</button></div>`)
           : html`<p class="sub">You are using the six built-in looks. Save or edit one on the Lighting tab and it appears here.</p>`}
-        ${looks ? html`<div class="setrow"><span class="sub">Bring back the six built-in looks</span><button class="val" @click=${() => { const d = { ...this._data }; delete d.looks; this._data = {}; this._saveData(d); }}>Restore built-in</button></div>` : nothing}
+        ${looks ? html`<div class="setrow"><span class="sub">Bring back the six built-in looks</span><button class="val" @click=${() => { this._saveData({ looks: undefined }); }}>Restore built-in</button></div>` : nothing}
         <div class="btnrow"><button class="key go" @click=${close}>Done</button></div>`);
     }
     if (sh.type === 'color') {

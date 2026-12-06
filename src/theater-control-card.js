@@ -5,12 +5,12 @@ import { icons } from './icons.js';
 import { styles } from './styles.js';
 import './slider.js';
 import { ArtLoader } from './art.js';
-import { loadData, saveData } from './base.js';
+import { loadData, saveData, watchData } from './base.js';
 import { Notes, noteCss } from './notes.js';
-import { settingsOf, sceneVars, sceneDetail, sceneChanges } from './settings-model.js';
+import { settingsOf, seeStates, sceneVars, sceneDetail, sceneChanges } from './settings-model.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -198,12 +198,14 @@ class TheaterControlCard extends LitElement {
     c.show_ends = T.ends !== false;
     c.show_badge = T.badge !== false;
     if (T.sources) c.sources = T.sources;
-    ['projector', 'receiver', 'player', 'remote'].forEach((k) => sv.entities && sv.entities[k] && (c.entities[k] = sv.entities[k]));
+    const legacy = st.legacy;
+    if (legacy) ['projector', 'receiver', 'player', 'remote'].forEach((k) => sv.entities && sv.entities[k] && (c.entities[k] = sv.entities[k]));
+    else c.entities = { projector: st.entities.projector, receiver: st.entities.receiver, player: st.entities.player, remote: st.entities.remote };
     this._offGen = null;
     /* With the Home Assistant parts installed, lights and scenes come from Settings, never from a file. */
     const parts = !!this._hass && hasScript(this._hass);
     const L = st.lighting;
-    if (sv.lighting || parts) {
+    if (sv.lighting || parts || !legacy) {
       c.lights = [
         { name: 'Ceiling', role: 'ceiling', ids: [...L.columns.left, ...L.columns.center, ...L.columns.right] },
         { name: 'Wall sconces', role: 'sconces', ids: L.wall },
@@ -227,23 +229,31 @@ class TheaterControlCard extends LitElement {
     this._config = c;
     this._followAuto = this._hass ? followEntity(this._hass) : undefined;
     if (this._followAuto) delete c.entities.follow;
-    if (parts) c.all_off = null;
-    this._needSetup = !!this._hass && !parts && !this._hass.states['script.theater_movie_night'];
+    if (parts || !legacy) c.all_off = null;
+    this._unset = legacy ? [] : [['Projector', c.entities.projector], ['Receiver', c.entities.receiver], ['Apple TV', c.entities.player], ['Theater lights', c.lights.length]].filter(([, v]) => !v).map(([n]) => n);
+    this._needSetup = !!this._hass && !parts && !legacy;
     this._partsSeen = parts;
     this._watched = [...Object.values(c.entities), ...c.lights.flatMap((l) => l.ids), ...c.scenes.map((x) => x.script), c.all_off, 'sun.sun', this._followAuto].filter(Boolean);
     this._sig = [];
   }
   async _reloadData() {
     if (!this._hass) return;
-    this._data = await loadData(this._hass);
+    const data = await loadData(this._hass);
+    if (JSON.stringify(data) === JSON.stringify(this._data) && this._applied) return;
+    this._data = data;
+    this._applied = true;
     this._applySettings();
   }
 
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
+    seeStates(hass.states);
     this._notes.check(hass);
-    if (first) this._reloadData();
+    if (first) {
+      watchData(hass);
+      this._reloadData();
+    }
     else if (hasScript(hass) !== this._partsSeen || followEntity(hass) !== this._followAuto) this._applySettings();
     const ps = hass.states[this._config.entities.player];
     const isPlaying = !!ps && ps.state === 'playing';
@@ -277,6 +287,7 @@ class TheaterControlCard extends LitElement {
     window.addEventListener('tcc-data', this._onData);
     document.addEventListener('visibilitychange', this._onVisible);
     this._timer = setInterval(() => (this._tick = Date.now()), 1000);
+    this._poll = setInterval(() => document.visibilityState === 'visible' && this._reloadData(), 60000);
     if (typeof ResizeObserver !== 'undefined') {
       this._ro = new ResizeObserver(() => this._measure());
       this._ro.observe(this);
@@ -289,6 +300,7 @@ class TheaterControlCard extends LitElement {
     window.removeEventListener('tcc-data', this._onData);
     document.removeEventListener('visibilitychange', this._onVisible);
     clearInterval(this._timer);
+    clearInterval(this._poll);
     if (this._ro) this._ro.disconnect();
     clearTimeout(this._holdTimer);
   }
@@ -494,7 +506,7 @@ class TheaterControlCard extends LitElement {
       if (this._config.usual_saved) {
         const cur = (this._data && this._data.settings) || {};
         this._data = { ...this._data, settings: { ...cur, theater: { ...(cur.theater || {}), usualVolume: vol } } };
-        saveData(this._hass, this._data);
+        saveData(this._hass, { settings: { theater: this._data.settings.theater } }, this._data);
       }
       try {
         localStorage.setItem(USUAL_KEY, String(vol));
@@ -537,7 +549,7 @@ class TheaterControlCard extends LitElement {
     const e = c.entities;
     const levels = c.lights.filter((l) => l.ids.some((id) => this._st(id))).map((l) => this._lightPct(l) / 100);
     const house = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;
-    const missing = this._watched.filter((id) => !this._hass.states[id]);
+    const missing = this._needSetup ? [] : this._watched.filter((id) => !this._hass.states[id]);
 
     return html`
       <div class="root" style="--house:${house.toFixed(3)};--hold:${Number(c.hold) || 0.9}s;${c.dim && this._st('sun.sun')?.state === 'below_horizon' ? 'filter:brightness(.72);' : ''}" @pointerdown=${this._wake} @keydown=${this._wake}>
@@ -624,7 +636,7 @@ class TheaterControlCard extends LitElement {
           <h1>${c.title}</h1>
           ${modeName ? html`<span class="mode">${live ? html`<i></i>` : nothing}${modeName}</span>` : nothing}
         </div>
-        ${missing.length || this._needSetup ? this._renderSetup(missing) : nothing}
+        ${missing.length || this._needSetup || (this._unset || []).length ? this._renderSetup(missing) : nothing}
         <div class="top-right">
           <span class="hint ${this._hint ? 'show' : ''}" role="status">${this._hint}</span>
           <span class="clock">${now}</span>
@@ -740,7 +752,7 @@ class TheaterControlCard extends LitElement {
             ${theaterOff
               ? 'Start a scene and the projector, sound and lights set themselves.'
               : !p
-              ? 'The Apple TV is not linked yet.'
+              ? 'No Apple TV is chosen yet.'
               : 'Pick something on the Apple TV and it shows up here.'}
           </p>
           ${theaterOff && first ? html`<button class="cta" @click=${() => this._runScene(first)}>Start ${first.name}</button>` : nothing}
@@ -829,7 +841,7 @@ class TheaterControlCard extends LitElement {
         <div class="head">
           <span class="label">Volume</span>
           ${!r || !on
-            ? html`<span class="readout">${!r ? 'Not linked' : 'Receiver is off'}</span>`
+            ? html`<span class="readout">${!r ? 'Not chosen' : 'Receiver is off'}</span>`
             : fmt
             ? html`<span class="badge ${fmt.lit ? 'lit' : ''}" title=${fmt.lit ? 'The receiver reports it is decoding this format' : 'Sound mode'}>${fmt.name}</span>`
             : nothing}
@@ -948,7 +960,7 @@ class TheaterControlCard extends LitElement {
           <span class="label">Lights</span>
           <div class="chips" role="group" aria-label="Light presets">
             ${c.light_presets.map((p) => {
-              const match = c.lights.every((l, i) => p.levels?.[l.role] == null || p.levels[l.role] === pcts[i]);
+              const match = c.lights.length > 0 && c.lights.every((l, i) => p.levels?.[l.role] == null || p.levels[l.role] === pcts[i]);
               return html`<button class="chip" aria-pressed=${match} @click=${() => this._applyPreset(p)}>${p.name}</button>`;
             })}
           </div>
@@ -973,7 +985,7 @@ class TheaterControlCard extends LitElement {
                     @slide=${(ev) => this._setLight(l, ev.detail.value, false)}
                     @commit=${(ev) => this._setLight(l, ev.detail.value, true)}
                   >
-                    <div class="bar-label ${pct > 0 ? 'lit' : ''}"><span>${l.name}</span><span>${!s ? 'Not linked' : !ok ? 'Offline' : pct > 0 ? `${pct}%` : 'Off'}</span></div>
+                    <div class="bar-label ${pct > 0 ? 'lit' : ''}"><span>${l.name}</span><span>${!s ? 'Not chosen' : !ok ? 'Offline' : pct > 0 ? `${pct}%` : 'Off'}</span></div>
                   </theater-control-slider>
                   <button class="toggle lamp" aria-label=${`${l.name} on or off`} aria-pressed=${pct > 0} ?disabled=${!ok} @click=${() => this._toggleLight(l)}>
                     ${icons.bulb(22)}
@@ -1009,7 +1021,7 @@ class TheaterControlCard extends LitElement {
       return html`
         <div class="device ${on ? 'is-on' : ''}">
           <span class="dico">${icon(26)}</span>
-          <span class="txt"><b>${name}</b><small>${!s ? 'Not linked' : !this._up(s) ? 'Offline' : on ? 'On' : 'Off'}</small></span>
+          <span class="txt"><b>${name}</b><small>${!s ? 'Not chosen' : !this._up(s) ? 'Offline' : on ? 'On' : 'Off'}</small></span>
           <button
             class="switch"
             role="switch"
@@ -1042,14 +1054,18 @@ class TheaterControlCard extends LitElement {
         </details>
       `;
     }
+    const unset = this._unset || [];
     return html`
       <details class="setup">
-        <summary>${missing.length} not linked</summary>
+        <summary>${unset.length ? `${unset.length} still to choose` : `${missing.length} not answering`}</summary>
         <div class="setup-panel">
-          <p>These were not found in Home Assistant. Choose the right ones in the Settings tab, under Devices and Lighting.</p>
-          <ul>
-            ${missing.map((id) => html`<li><code>${id}</code></li>`)}
-          </ul>
+          ${unset.length ? html`<p>Not chosen yet: ${unset.join(', ')}. Open the Settings tab and pick them under Devices and Lighting.</p>` : nothing}
+          ${missing.length
+            ? html`<p>These were chosen but Home Assistant no longer has them. Pick replacements in the Settings tab.</p>
+                <ul>
+                  ${missing.map((id) => html`<li><code>${id}</code></li>`)}
+                </ul>`
+            : nothing}
         </div>
       </details>
     `;

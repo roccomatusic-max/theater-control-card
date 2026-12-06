@@ -93,14 +93,47 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 export function settingsOf(data) {
   const saved = (data && data.settings) || {};
   const out = clone(SET_DEFAULTS);
+  const legacy = !!(known && known['script.theater_movie_night']);
+  if (!legacy) {
+    /* Nothing is assumed about your devices. Every slot starts empty until you choose. */
+    Object.keys(out.entities).forEach((k) => (out.entities[k] = ''));
+    out.lighting.columns = { left: [], center: [], right: [] };
+    out.lighting.wall = [];
+    out.lighting.entry = [];
+    out.basement.rooms = [];
+  }
   SECTIONS.forEach((k) => {
     const s = saved[k];
     if (s == null) return;
     out[k] = Array.isArray(s) ? clone(s) : { ...out[k], ...clone(s) };
   });
+  if (!legacy && known) {
+    /* Earlier versions shipped example device names. Drop any that were saved but never existed. */
+    const real = (id) => !GHOSTS.has(id) || !!known[id];
+    const keep = (a) => (Array.isArray(a) ? a.filter(real) : []);
+    Object.keys(out.entities).forEach((k) => real(out.entities[k]) || (out.entities[k] = ''));
+    const C = out.lighting.columns || {};
+    out.lighting.columns = { left: keep(C.left), center: keep(C.center), right: keep(C.right) };
+    out.lighting.wall = keep(out.lighting.wall);
+    out.lighting.entry = keep(out.lighting.entry);
+    out.basement.rooms = (out.basement.rooms || []).filter((r) => real(r.zone)).map((r) => (r.tv && !real(r.tv.entity) ? { ...r, tv: null } : r));
+  }
   out.saved = saved;
+  out.legacy = legacy;
   return out;
 }
+
+/* The example names older versions used, so they can be told apart from real choices. */
+const GHOSTS = new Set([
+  ...Object.values(SET_DEFAULTS.entities),
+  ...Object.values(SET_DEFAULTS.lighting.columns).flat(),
+  ...SET_DEFAULTS.lighting.wall,
+  ...SET_DEFAULTS.lighting.entry,
+  ...SET_DEFAULTS.basement.rooms.flatMap((r) => [r.zone, r.tv && r.tv.entity]).filter(Boolean),
+]);
+let known = null;
+/* Cards hand over Home Assistant's device list so settings can tell real devices from examples. */
+export const seeStates = (states) => (known = states || known);
 
 export const sceneDetail = (s) => {
   const bits = [];
@@ -141,12 +174,12 @@ export function sceneVars(s, st) {
   return {
     scene_name: s.name,
     projector_id: st.entities.projector,
-    projector: s.projector,
+    projector: st.entities.projector ? s.projector : 'leave',
     receiver_id: st.entities.receiver,
-    receiver: s.receiver,
-    source: s.source || '',
+    receiver: st.entities.receiver ? s.receiver : 'leave',
+    source: st.entities.receiver ? s.source || '' : '',
     player_id: st.entities.player,
-    player: s.player,
+    player: st.entities.player ? s.player : 'leave',
     fade: s.fade ?? 2,
     lights: groups.filter(([ids, v]) => ids.length && v != null).map(([ids, v]) => ({ entity_id: ids, brightness_pct: v, ...colorKey })),
   };
