@@ -44,7 +44,17 @@ const DEFAULTS = {
 };
 
 const arr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
-const colorArgs = (c) => (!c ? {} : c.k ? { color_temp_kelvin: c.k } : { hs_color: c.hs });
+const colorArgs = (c) => (!c ? {} : { ...(c.k ? { color_temp_kelvin: c.k } : { hs_color: c.hs }), ...(c.b ? { brightness_pct: c.b } : {}) });
+/* Rich colors a wheel makes hard to hit: fully saturated, and dim enough to read as deep rather than bright. */
+const DEEP = [
+  ['Crimson', [355, 100], 30],
+  ['Ember', [16, 100], 30],
+  ['Forest', [132, 100], 22],
+  ['Teal', [178, 100], 22],
+  ['Midnight', [238, 100], 22],
+  ['Violet', [272, 100], 28],
+  ['Wine', [325, 100], 26],
+];
 const colorCss = (c) => {
   if (!c) return '#ffb866';
   if (c.k) return c.k <= 2300 ? '#ffb866' : c.k <= 3000 ? '#ffd9a8' : c.k <= 4200 ? '#fff0dc' : '#dfe9ff';
@@ -195,8 +205,9 @@ class TheaterLightingCard extends TcBase {
     const s = this._st(id);
     if (!s || s.state !== 'on') return null;
     const a = s.attributes;
-    if (a.color_mode === 'color_temp' && a.color_temp_kelvin) return { k: a.color_temp_kelvin };
-    if (a.hs_color) return { hs: [Math.round(a.hs_color[0]), Math.round(a.hs_color[1])] };
+    const b = a.brightness ? { b: Math.max(1, Math.round(a.brightness / 2.55)) } : {};
+    if (a.color_mode === 'color_temp' && a.color_temp_kelvin) return { k: a.color_temp_kelvin, ...b };
+    if (a.hs_color) return { hs: [Math.round(a.hs_color[0]), Math.round(a.hs_color[1])], ...b };
     return null;
   }
   _cssOf(id) {
@@ -302,10 +313,14 @@ class TheaterLightingCard extends TcBase {
     if (!snap.length) return this._say('Turn those lights on first, then pick a color');
     this._swatchBefore = this._swatch;
     this._swatch = 'custom';
+    const first = snap[0][1];
+    const avg = Math.round(snap.reduce((n, [, c]) => n + (c.b || 100), 0) / snap.length);
+    this._pick = { ...(first.k ? { k: first.k } : { hs: first.hs }), b: avg };
     this._sheet = { type: 'color', snap };
-    this._paint(this._pick, true);
   }
   _pickSet(color) {
+    /* Brightness carries over unless this change sets it. */
+    if (color.b == null && this._pick && this._pick.b) color = { ...color, b: this._pick.b };
     this._pick = color;
     this._throttle('pick', () => this._paint(color, true), 260);
   }
@@ -321,7 +336,7 @@ class TheaterLightingCard extends TcBase {
     const dx = e.clientX - (r.left + r.width / 2);
     const dy = e.clientY - (r.top + r.height / 2);
     const h = (Math.round((Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360;
-    const s = Math.max(8, Math.min(100, Math.round((Math.hypot(dx, dy) / (r.width / 2)) * 100)));
+    const s = Math.max(8, Math.min(100, Math.round((Math.hypot(dx, dy) / (r.width / 2) / 0.78) * 100)));
     this._pickSet({ hs: [h, s] });
   }
   _closePicker(keep) {
@@ -626,7 +641,9 @@ class TheaterLightingCard extends TcBase {
       const hs = this._pick.hs || [40, 0];
       const k = this._pick.k;
       const rad = ((hs[0] * Math.PI) / 180);
-      const rr = k ? 0 : hs[1] / 2;
+      const rr = k ? 0 : (hs[1] / 2) * 0.78;
+      const bri = this._pick.b || 100;
+      const full = colorCss(this._pick);
       const strong = `hsl(${hs[0]} 100% 50%)`;
       return html`<div class="veil2" @click=${() => this._closePicker(false)}></div>
         <div class="sheet cp" role="dialog" aria-label="Custom color">
@@ -639,6 +656,15 @@ class TheaterLightingCard extends TcBase {
               <small>Color strength</small>
               <theater-control-slider label="Color strength" style="--tcs-track:linear-gradient(90deg,#f1ede6,${strong})" .min=${8} .max=${100} .step=${1} .value=${k ? 8 : hs[1]}
                 @slide=${(e) => this._pickSet({ hs: [hs[0], e.detail.value] })} @commit=${(e) => this._pickSet({ hs: [hs[0], e.detail.value] })}></theater-control-slider>
+            </div>
+            <div class="grad">
+              <small>Brightness, ${bri}%. Low with full strength gives deep colors</small>
+              <theater-control-slider label="Brightness" style="--tcs-track:linear-gradient(90deg,#000,${full})" .min=${1} .max=${100} .step=${1} .value=${bri}
+                @slide=${(e) => this._pickSet({ ...(k ? { k } : { hs }), b: e.detail.value })} @commit=${(e) => this._pickSet({ ...(k ? { k } : { hs }), b: e.detail.value })}></theater-control-slider>
+            </div>
+            <div class="grad">
+              <small>Deep colors</small>
+              <div class="deep">${DEEP.map(([name, d, b]) => html`<button aria-label=${name} title=${name} aria-pressed=${!k && hs[0] === d[0] && hs[1] === 100 && bri === b} style="background:hsl(${d[0]} 100% ${Math.round(14 + b / 2.2)}%)" @click=${() => this._pickSet({ hs: d, b })}></button>`)}</div>
             </div>
             <div class="grad">
               <small>Or plain white, warm to cool</small>

@@ -8,7 +8,7 @@ import './slider.js';
 import { partsStatus, installParts, isAdmin, followEntity, hasOldYaml } from './parts.js';
 import { installMore } from './settings-more.js';
 
-const VERSION = '1.7';
+const VERSION = '1.8';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],

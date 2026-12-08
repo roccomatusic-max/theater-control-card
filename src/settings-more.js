@@ -3,6 +3,7 @@ import { ACTS, phones, phoneName, notesHere, setNotesHere } from './notes.js';
 import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION } from './parts.js';
 
 export const CHANGELOG = [
+  ['1.8', 'Custom color reaches deep colors: a brightness slider, seven deep presets, and full strength that is easy to hit on the wheel.'],
   ['1.7', 'Saving is safer: a screen left open can no longer undo newer settings, and every save is checked. No more example device names; every slot starts empty until you choose.'],
   ['1.6', 'A Live Activity on the iPhone lock screen while a movie plays.'],
   ['1.5', 'Notes between the house and the theater, with answers. Shortcuts for Siri, the lock screen, tap tags and a wall button. Search in Settings, with undo for recent changes. A health page, a support snapshot and phone alerts.'],

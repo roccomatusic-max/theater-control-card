@@ -304,7 +304,7 @@ export const extra = css`
     flex-shrink: 0;
     touch-action: none;
     cursor: crosshair;
-    background: radial-gradient(circle, #fff 0, rgba(255, 255, 255, 0) 70%),
+    background: radial-gradient(circle, #fff 0, rgba(255, 255, 255, 0) 55%),
       conic-gradient(from 90deg, hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%));
   }
   .wheel i {
@@ -316,6 +316,26 @@ export const extra = css`
     border: 3px solid #fff;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
     pointer-events: none;
+  }
+  .deep {
+    display: flex;
+    gap: 8px;
+  }
+  .deep button {
+    flex: 1;
+    height: 38px;
+    min-width: 0;
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+  .deep button[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 2px #fff;
+  }
+  .deep button:focus-visible {
+    outline: 2px solid var(--screen);
+    outline-offset: 2px;
   }
   .cpr {
     flex: 1;
