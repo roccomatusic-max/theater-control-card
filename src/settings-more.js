@@ -3,6 +3,7 @@ import { ACTS, phones, phoneName, notesHere, setNotesHere } from './notes.js';
 import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION } from './parts.js';
 
 export const CHANGELOG = [
+  ['1.9', 'Add any device, with controls that suit its type, on any tab or a tab of your own. Several players with a switch on the Theater tab. Scenes can set added devices. TVs that cannot be switched on over the network no longer show an error.'],
   ['1.8', 'Custom color reaches deep colors: a brightness slider, seven deep presets, and full strength that is easy to hit on the wheel.'],
   ['1.7', 'Saving is safer: a screen left open can no longer undo newer settings, and every save is checked. No more example device names; every slot starts empty until you choose.'],
   ['1.6', 'A Live Activity on the iPhone lock screen while a movie plays.'],
@@ -21,12 +22,14 @@ const LABELS = {
   'basement.rooms': 'Rooms', 'basement.muteSkip': 'Mute all rooms', 'lock.settings': 'Guest lock',
   'messages.toTheater': 'Quick messages', 'messages.replies': 'Reply buttons', 'messages.house': 'Messages to the house', 'messages.houseReplies': 'Answers from the house', 'messages.phones': 'Phones', 'messages.notifyAnswers': 'Answers as notifications', 'messages.sayHouse': 'Say house messages out loud', 'messages.houseSpeakers': 'House speakers', 'messages.theaterSpeaker': 'Theater speaker', 'messages.tts': 'Voice', 'messages.dnd': 'Hold notes during a movie', 'messages.allow': 'Always let through', 'messages.doorbell': 'Doorbell',
   'shortcuts.nowPlaying': 'Controls in a notification', 'shortcuts.live': 'Live Activity', 'shortcuts.liveUrl': 'Live Activity link', 'shortcuts.leave': 'Ask before I leave it on', 'shortcuts.people': 'People to ask', 'shortcuts.tags': 'Tap tags', 'shortcuts.button': 'Wall button',
+  'devices.mainName': 'Main player name', 'devices.mainSource': 'Main player input', 'devices.players': 'Players', 'devices.extra': 'Added devices', 'devices.tabs': 'Your tabs',
   'health.alert': 'Alert my phone', 'health.wait': 'Wait before alerting',
 };
 const SEC_NAME = { devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Messages', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health' };
 const SEC_PAGE = { entities: 'devices', lock: 'system' };
 /* Things search can find that are not named after something you made yourself. */
 const INDEX = [
+  ['Add a device', 'Plugs, shades, fans, TVs, sensors, locks, cameras', 'devices'], ['Add a player', 'Blu-ray, console, second streamer', 'devices'],
   ['Projector', 'Which device is the projector', 'devices'], ['Receiver', 'Which device sets theater volume', 'devices'], ['Apple TV', 'Which device plays the movie', 'devices'], ['Music player', '', 'devices'],
   ['Maximum level', 'Maximum volume. The slider stops here', 'theater'], ['Usual level', 'Usual volume. The small marker on the volume bar', 'theater'], ['Plus and minus step', 'Volume step', 'theater'], ['Hold time', 'Power button', 'theater'], ['Source buttons', 'Inputs on the home screen', 'theater'], ['Show artwork', 'Poster on the home screen', 'theater'], ['Show the end time', '', 'theater'], ['Show the sound format badge', 'Dolby Atmos, DTS', 'theater'],
   ['Scenes', 'Movie Night, Gaming, Intermission, All Off', 'scenes'],
@@ -152,6 +155,9 @@ export function installMore(C) {
       ...(Array.isArray(this._data.looks) ? this._data.looks.map((l) => [l.name, 'Saved look', 'lighting']) : []),
       ...d.lighting.colors.map((c) => [c.name, 'Preset color', 'lighting']),
       ...d.messages.toTheater.map((m) => [m.text, 'Quick message', 'messages']),
+      ...d.devices.extra.map((x) => [x.name, 'Added device', 'devices']),
+      ...d.devices.players.map((x) => [x.name, 'Player', 'devices']),
+      ...d.devices.tabs.map((x) => [x.name, 'Your tab', 'devices']),
       ...Object.entries(d.entities).map(([k, id]) => [this._name(id), `Linked as ${LABELS[`entities.${k}`] || k}`, 'devices']),
     ];
     const match = ([a, b]) => `${a} ${b}`.toLowerCase().includes(q);
@@ -409,6 +415,8 @@ export function installMore(C) {
       ['Entry sconces', L.entry, 'light'],
       ['Music', [e.music]],
       ...this.d.basement.rooms.map((r) => [r.name, [r.zone]]),
+      ...this.d.devices.players.map((p) => [p.name, [p.entity]]),
+      ...this.d.devices.extra.map((x) => [x.name, x.ids, x.kind === 'light' ? 'light' : undefined]),
     ].filter(([, ids]) => ids.length);
   };
   P._snapshot = function () {

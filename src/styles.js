@@ -203,9 +203,10 @@ export const styles = css`
   }
   .stage-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px 12px;
     min-height: 46px;
   }
   .app {

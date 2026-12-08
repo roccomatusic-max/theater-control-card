@@ -43,6 +43,21 @@
     'media_player.lync_zone_5': ['Lync zone 5', 'other'], 'media_player.lync_zone_6': ['Lync zone 6', 'other'] };
   Object.entries(EXTRA).forEach(([id, [n]]) => (S[id] = id.startsWith('light') ? { state: 'off', attributes: { friendly_name: n, color_mode: 'color_temp', color_temp_kelvin: 2700, rgb_color: [255, 217, 168] } } : { state: 'off', attributes: { friendly_name: n, volume_level: 0.3, is_volume_muted: false, source: 'Music' } }));
   S['sun.sun'] = { state: 'below_horizon', attributes: {} };
+  /* Things to try Add a device with */
+  S['cover.theater_shades'] = { state: 'open', attributes: { friendly_name: 'Blackout shades', current_position: 100, device_class: 'shade' } };
+  S['switch.popcorn_machine'] = { state: 'off', attributes: { friendly_name: 'Popcorn machine' } };
+  S['switch.neon_sign'] = { state: 'on', attributes: { friendly_name: 'Neon sign' } };
+  S['fan.theater_fan'] = { state: 'off', attributes: { friendly_name: 'Ceiling fan', percentage: 0, percentage_step: 33 } };
+  S['climate.basement'] = { state: 'cool', attributes: { friendly_name: 'Basement thermostat', temperature: 70, current_temperature: 72, hvac_modes: ['off', 'cool', 'heat', 'auto'], target_temp_step: 1 } };
+  S['sensor.rack_temperature'] = { state: '31.4', attributes: { friendly_name: 'Rack temperature', unit_of_measurement: '°C', device_class: 'temperature' } };
+  S['binary_sensor.theater_door'] = { state: 'off', attributes: { friendly_name: 'Theater door', device_class: 'door' } };
+  S['lock.basement_door'] = { state: 'locked', attributes: { friendly_name: 'Basement door' } };
+  S['media_player.blu_ray'] = { state: 'off', attributes: { friendly_name: 'Blu-ray player', supported_features: 152461 } };
+  S['media_player.xbox'] = { state: 'off', attributes: { friendly_name: 'Xbox', supported_features: 152461 } };
+  S['media_player.bar_tv'] = { state: 'off', attributes: { friendly_name: 'Bar TV', device_class: 'tv', supported_features: 21260, source_list: ['HDMI 1', 'HDMI 2', 'TV'] } };
+  S['script.clean_up'] = { state: 'off', attributes: { friendly_name: 'Clean up' } };
+  S['vacuum.robot'] = { state: 'docked', attributes: { friendly_name: 'Robot vacuum' } };
+  if (S['media_player.frame_tv']) S['media_player.frame_tv'].attributes.supported_features = 21260;
   S['person.me'] = { state: 'home', attributes: { friendly_name: 'Me', source: 'device_tracker.my_phone' } };
   S['person.guest'] = { state: 'home', attributes: { friendly_name: 'Guest' } };
   S['tts.home_assistant_voice'] = { state: 'unknown', attributes: { friendly_name: 'Home Assistant voice' } };
@@ -105,6 +120,8 @@
       S[id] = (CFG.__helpers && CFG.__helpers[id] && JSON.parse(JSON.stringify(CFG.__helpers[id]))) || { state: '', attributes: { friendly_name: m.name } };
       saveCfg(); setTimeout(push, 60); return Promise.resolve({ id: slug });
     }
+    if (m.type === 'lovelace/config') return Promise.resolve(JSON.parse(JSON.stringify(CFG.__love || { views: [{ title: 'Theater', cards: [{ type: 'custom:theater-control-card' }] }, { title: 'Settings', cards: [{ type: 'custom:theater-settings-card' }] }] })));
+    if (m.type === 'lovelace/config/save') { CFG.__love = m.config; saveCfg(); window.dispatchEvent(new CustomEvent('mock-love', { detail: m.config })); return Promise.resolve(null); }
     if (m.type === 'tag/list') return Promise.resolve([{ id: 'a1b2c3', name: 'Theater door' }, { id: 'd4e5f6', name: 'Snack bar' }]);
     if (m.type === 'frontend/set_user_data') { userData = JSON.parse(JSON.stringify(m.value)); try { localStorage.setItem('tcc-preview-data', JSON.stringify(userData)); } catch (e) {} return Promise.resolve(); }
     return Promise.reject(new Error('unknown'));
@@ -162,8 +179,31 @@
       if (acts[0] && /^TCC_R/.test(acts[0].action) && S['input_text.theater_reply']) setTimeout(() => { set('input_text.theater_reply', JSON.stringify({ h: 1, t: acts[0].title, n: Math.round(Date.now() / 1000) })); push(); }, 2600);
       return Promise.resolve();
     }
-    if (domain === 'tts' || domain === 'homeassistant') { window.__mock.sent.push({ service: domain + '.' + service, ...data }); return Promise.resolve(); }
+    if (domain === 'tts' || (domain === 'homeassistant' && !/^(turn_on|turn_off|toggle)$/.test(service))) { window.__mock.sent.push({ service: domain + '.' + service, ...data }); return Promise.resolve(); }
     const ids = [].concat((data && data.entity_id) || []);
+    window.__mock.calls.push(domain + '.' + service + ' ' + ids.join(','));
+    let generic = false;
+    try { ids.forEach((id) => {
+      if (!S[id]) return;
+      const d = id.split('.')[0];
+      const A = S[id].attributes;
+      const onoff = (on) => {
+        if (d === 'light') return light(id, on ? 60 : 0);
+        if (d === 'cover') return set(id, on ? 'open' : 'closed', { current_position: on ? 100 : 0 });
+        if (d === 'media_player') { if (typeof A.supported_features === 'number' && !(A.supported_features & (on ? 128 : 256))) throw new Error('Entity ' + id + ' does not support action media_player.turn_' + (on ? 'on' : 'off')); return set(id, on ? 'on' : 'off'); }
+        if (d === 'fan') return set(id, on ? 'on' : 'off', { percentage: on ? A.percentage || 66 : 0 });
+        if (d === 'climate') return set(id, on ? 'cool' : 'off');
+        set(id, on ? 'on' : 'off');
+      };
+      if (domain === 'homeassistant') { generic = true; onoff(service === 'turn_on' ? true : service === 'turn_off' ? false : !['on', 'open', 'playing', 'cool', 'heat'].includes(S[id].state)); }
+      else if (domain === 'cover') { generic = true; service === 'set_cover_position' ? set(id, data.position > 0 ? 'open' : 'closed', { current_position: data.position }) : service === 'open_cover' ? onoff(true) : service === 'close_cover' ? onoff(false) : 0; }
+      else if (domain === 'fan') { generic = true; service === 'set_percentage' ? set(id, data.percentage ? 'on' : 'off', { percentage: data.percentage }) : onoff(service === 'turn_on'); }
+      else if (domain === 'climate') { generic = true; service === 'set_temperature' ? set(id, null, { temperature: data.temperature }) : service === 'set_hvac_mode' ? set(id, data.hvac_mode) : 0; }
+      else if (domain === 'lock') { generic = true; set(id, service === 'lock' ? 'locked' : 'unlocked'); }
+      else if (domain === 'vacuum') { generic = true; set(id, service === 'start' ? 'cleaning' : 'docked'); }
+      else if (domain === 'switch') { generic = true; onoff(service === 'turn_on' ? true : service === 'turn_off' ? false : S[id].state !== 'on'); }
+    }); } catch (e) { window.__mock.errors = (window.__mock.errors || 0) + 1; return Promise.reject(e); }
+    if (generic) { setTimeout(push, 60); return Promise.resolve(); }
     ids.forEach((id) => {
       if (!S[id]) return;
       if (domain === 'light') {
@@ -213,7 +253,7 @@
     push();
     return Promise.resolve();
   }
-  window.__mock = { S, set, light, lights, push, scenes, play, CEIL, sent: [] };
+  window.__mock = { S, set, light, lights, push, scenes, play, CEIL, sent: [], calls: [] };
   window.__mock.userData = (v) => (v === undefined ? userData : (userData = v));
   Object.keys(S).forEach((id) => (S[id].last_updated = S[id].last_updated || now()));
   cards.forEach((c) => c.setConfig(c.dataset.card === 'home' ? { dark_room_delay: 20 } : {}));
@@ -224,5 +264,5 @@
   tabs.forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
   window.__show = show;
   const start = (location.hash || '').slice(1);
-  show(/^(lighting|basement|settings|phone)$/.test(start) ? start : 'home');
+  show(/^(lighting|basement|settings|phone|more)$/.test(start) ? start : 'home');
 })();

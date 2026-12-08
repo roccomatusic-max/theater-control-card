@@ -3,6 +3,8 @@ import { TcBase } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
+import { extrasPill, extrasSheet, tileCss } from './tiles.js';
+import { devicesAt, setPower } from './devices.js';
 import { Notes, noteCss, phones, phoneName, notify, speak, logNote } from './notes.js';
 import './slider.js';
 import { ArtLoader } from './art.js';
@@ -25,7 +27,7 @@ const STATUS = { Music: 'Playing music', Theater: 'Sound from the theater' };
 
 class TheaterBasementCard extends TcBase {
   static properties = { ...TcBase.properties, _sheet: { state: true }, _holding: { state: true }, _house: { state: true } };
-  static styles = [styles, extra, noteCss];
+  static styles = [styles, extra, noteCss, tileCss];
   static getStubConfig() {
     return {};
   }
@@ -50,10 +52,11 @@ class TheaterBasementCard extends TcBase {
   }
   _rewatch() {
     const k = this._config;
-    this._watched = [this._legacy === false ? this._music : k.entities.music, ...this._rooms.flatMap((r) => [r.zone, r.tv && r.tv.entity]), ...k.shortcuts.map((s) => s.script).filter((id) => this._legacy !== false || (this._hass && this._hass.states[id])), 'sun.sun'].filter(Boolean);
+    this._watched = [...(this._xtIds || []), this._legacy === false ? this._music : k.entities.music, ...this._rooms.flatMap((r) => [r.zone, r.tv && r.tv.entity]), ...k.shortcuts.map((s) => s.script).filter((id) => this._legacy !== false || (this._hass && this._hass.states[id])), 'sun.sun'].filter(Boolean);
     this._sig = [];
   }
   _settingsChanged(st) {
+    this._xtIds = devicesAt(st, 'basement').flatMap((d) => d.ids);
     const B = st.saved.basement || {};
     this._rooms = (B.rooms || !st.legacy ? st.basement.rooms : this._baseRooms).filter((r) => !r.hidden);
     this._music = st.legacy ? st.saved.entities && st.saved.entities.music : st.entities.music;
@@ -84,7 +87,7 @@ class TheaterBasementCard extends TcBase {
   _power(r) {
     this._haptic('medium');
     const on = this._isOn(this._st(r.zone));
-    this._call('media_player', on ? 'turn_off' : 'turn_on', { entity_id: r.zone });
+    if (!setPower(this._hass, r.zone, !on)) return this._say(`${r.name} cannot be switched ${on ? 'off' : 'on'} from Home Assistant. Start it from its source instead.`);
     this._expect(r.zone, (s) => this._isOn(s) === !on, r.name, () => this._power(r));
   }
   /* Each source keeps its own volume per room, so switching never jumps to a loud level. */
@@ -160,6 +163,7 @@ class TheaterBasementCard extends TcBase {
             <span class="mode">${on.length} of ${this._rooms.length} rooms playing${missing ? html`<span style="color:var(--lamp);margin-left:10px">${missing} not answering</span>` : nothing}</span>
           </div>
           <div class="top-right">
+            ${extrasPill(this, 'basement')}
             <span class="clock">${this._clock()}</span>
             <button class="pill" aria-haspopup="dialog" @click=${() => (this._house = { to: 'all', say: this._stg.messages.sayHouse, text: '' })}>${icons.chat(20)}<span class="pill-t">Message the house</span></button>
             <button class="pill solid" aria-pressed=${allMuted} ?disabled=${!on.length} @click=${this._muteAll}>${icons.mute(20)}${allMuted ? 'Unmute all' : 'Mute all'}</button>
@@ -196,7 +200,7 @@ class TheaterBasementCard extends TcBase {
           </div>
         </div>
         <section class="zones" aria-label="Rooms">${this._rooms.length ? this._rooms.map((r) => this._renderZone(r)) : html`<p class="sub" style="padding:8px 4px">No rooms yet. Open the Settings tab, go to Basement, and tap Add next to Add a room.</p>`}</section>
-        ${this._renderHouse()} ${this._renderToast()} ${this._notes.render()}
+        ${this._renderHouse()} ${extrasSheet(this, 'basement')} ${this._renderToast()} ${this._notes.render()}
       </div>
     `;
   }
@@ -268,7 +272,7 @@ class TheaterBasementCard extends TcBase {
       <div>
         <h2 class="title">${!m ? 'No music player chosen' : live ? m.attributes.media_title : 'Nothing playing'}</h2>
         ${live && (m.attributes.media_artist || m.attributes.media_album_name) ? html`<p class="sub" style="font-size:16px;color:var(--ink)">${m.attributes.media_artist || m.attributes.media_album_name}</p>` : nothing}
-        <p class="ends">${!m ? 'Add the music player in the card settings.' : live ? where : 'Start something in the Sonos app and it shows up here.'}</p>
+        <p class="ends">${!m ? 'Choose one in the Settings tab, under Devices.' : live ? where : 'Start something in the Sonos app and it shows up here.'}</p>
       </div>
       <div class="transport" style="justify-content:flex-start;padding-top:0;gap:18px">
         <button class="round" aria-label="Previous" ?disabled=${!live} @click=${cmd('media_previous_track')}>${icons.left(26)}</button>
@@ -349,7 +353,10 @@ class TheaterBasementCard extends TcBase {
             ?disabled=${!tvS}
             @click=${() => {
               this._haptic('medium');
-              this._call('media_player', on ? 'turn_off' : 'turn_on', { entity_id: r.tv.entity });
+              if (!setPower(this._hass, r.tv.entity, !on, r.tv.onWith)) {
+                this._sheet = null;
+                return this._say(on ? `${r.tv.name} does not accept a power-off command from Home Assistant.` : `${r.tv.name} cannot be switched on from Home Assistant yet. Open Settings, Basement, Edit this room, and set Turn the TV on with.`);
+              }
               this._expect(r.tv.entity, (s) => this._isOn(s) === !on, r.tv.name);
               this._sheet = null;
             }}

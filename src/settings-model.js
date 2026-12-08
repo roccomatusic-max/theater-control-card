@@ -84,16 +84,18 @@ export const SET_DEFAULTS = {
     button: { entity: '', once: 'playpause', twice: 'lights', hold: 'scene:off' },
   },
   health: { alert: false, wait: 5 },
+  devices: { mainName: 'Apple TV', mainSource: '', players: [], extra: [], tabs: [] },
 };
 
-export const SECTIONS = ['display', 'theater', 'entities', 'lighting', 'scenes', 'basement', 'lock', 'messages', 'shortcuts', 'health'];
+export const SECTIONS = ['display', 'theater', 'entities', 'lighting', 'scenes', 'basement', 'lock', 'messages', 'shortcuts', 'health', 'devices'];
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 /* Saved settings laid over the defaults. Lists replace whole; groups of options merge key by key. */
 export function settingsOf(data) {
   const saved = (data && data.settings) || {};
   const out = clone(SET_DEFAULTS);
-  const legacy = !!(known && known['script.theater_movie_night']);
+  /* The old theater.yaml package only counts while nothing newer is in place. */
+  const legacy = !!(known && known['script.theater_movie_night'] && !known['script.theater_control_scene']);
   if (!legacy) {
     /* Nothing is assumed about your devices. Every slot starts empty until you choose. */
     Object.keys(out.entities).forEach((k) => (out.entities[k] = ''));
@@ -171,6 +173,10 @@ export function sceneVars(s, st) {
     [st.lighting.wall, s.levels.wall],
     [st.lighting.entry, s.levels.entry],
   ];
+  /* A scene can name which player it starts; that player's receiver input then wins over the scene's own. */
+  const P = s.use ? allPlayers(st).find((p) => p.id === s.use) : null;
+  if (P) st = { ...st, entities: { ...st.entities, player: P.entity } };
+  if (P && P.source) s = { ...s, source: P.source };
   return {
     scene_name: s.name,
     projector_id: st.entities.projector,
@@ -184,3 +190,6 @@ export function sceneVars(s, st) {
     lights: groups.filter(([ids, v]) => ids.length && v != null).map(([ids, v]) => ({ entity_id: ids, brightness_pct: v, ...colorKey })),
   };
 }
+
+/* Every player in the theater: the main one first, then any that were added. */
+export const allPlayers = (st) => [{ id: 'main', name: st.devices.mainName || 'Apple TV', entity: st.entities.player, remote: st.entities.remote, source: st.devices.mainSource || '' }, ...st.devices.players];

@@ -3,6 +3,8 @@ import { TcBase } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
+import { extrasPill, extrasSheet, tileCss } from './tiles.js';
+import { devicesAt } from './devices.js';
 import { Notes, noteCss } from './notes.js';
 import './slider.js';
 import { settingsOf } from './settings-model.js';
@@ -85,7 +87,7 @@ class TheaterLightingCard extends TcBase {
     _swatch: { state: true },
     _pick: { state: true },
   };
-  static styles = [styles, extra, noteCss];
+  static styles = [styles, extra, noteCss, tileCss];
   static getStubConfig() {
     return {};
   }
@@ -134,11 +136,12 @@ class TheaterLightingCard extends TcBase {
     const e = k.entities;
     const ents = this._auto ? [e.player, e.projector, this._auto] : Object.values(e);
     this._unsetLights = !Object.values(this._ids).flat().length;
-    this._watched = [...ents, ...Object.values(this._ids).flat(), ...custom, 'sun.sun'].filter(Boolean);
+    this._watched = [...ents, ...Object.values(this._ids).flat(), ...custom, ...(this._xtIds || []), 'sun.sun'].filter(Boolean);
     this._sig = [];
   }
   /* Saved settings win over the dashboard file. */
   _settingsChanged(st) {
+    this._xtIds = devicesAt(st, 'lighting').flatMap((d) => d.ids);
     const L = st.legacy ? st.saved.lighting || {} : st.lighting;
     if (!st.legacy) this._config = { ...this._config, entities: { player: st.entities.player, projector: st.entities.projector } };
     this._ids = {
@@ -476,6 +479,7 @@ class TheaterLightingCard extends TcBase {
             <span class="mode">${st.display.title || c.title}${this._unsetLights ? html`<span style="color:var(--lamp);margin-left:10px">No lights chosen yet. Add them in Settings, Lighting.</span>` : missing ? html`<span style="color:var(--lamp);margin-left:10px">${missing} not answering</span>` : nothing}</span>
           </div>
           <div class="top-right">
+            ${extrasPill(this, 'lighting')}
             <span class="clock">${this._clock()}</span>
             <button
               class="switch"
@@ -575,7 +579,7 @@ class TheaterLightingCard extends TcBase {
           </div>
           ${this._renderSheet()}
         </section>
-        ${this._renderToast()} ${this._notes.render()}
+        ${extrasSheet(this, 'lighting')} ${this._renderToast()} ${this._notes.render()}
       </div>
     `;
   }

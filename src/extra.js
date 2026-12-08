@@ -1191,6 +1191,15 @@ export const settingsCss = css`
       grid-column: 1 / -1;
     }
   }
+  .tag {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px var(--rule-2);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
   .find {
     flex: 0 0 170px;
     width: 170px;

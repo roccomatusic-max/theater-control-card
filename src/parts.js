@@ -2,7 +2,8 @@
  * The Home Assistant side of Theater Control: a few scripts, two automations and four helpers.
  * The card creates and updates them itself (Settings, System, Set up), so there is no file to upload.
  */
-import { sceneVars } from './settings-model.js';
+import { sceneVars, allPlayers } from './settings-model.js';
+import { sceneCalls, callFor } from './devices.js';
 import { MSG, REPLY, SHARED, sharedOptions } from './notes.js';
 
 export const PARTS_VERSION = 2;
@@ -65,10 +66,10 @@ export function buildAutomation(st) {
     alias: 'Theater Control: lights follow the movie',
     description: NOTE,
     mode: 'restart',
-    triggers: st.entities.player
+    triggers: playerIds(st).length
       ? [
-          { trigger: 'state', entity_id: st.entities.player, to: 'playing', id: 'play' },
-          { trigger: 'state', entity_id: st.entities.player, to: 'paused', for: { seconds: 1 }, id: 'pause' },
+          { trigger: 'state', entity_id: playerIds(st), to: 'playing', id: 'play' },
+          { trigger: 'state', entity_id: playerIds(st), to: 'paused', for: { seconds: 1 }, id: 'pause' },
         ]
       : [{ trigger: 'event', event_type: 'theater_control_no_player_chosen' }],
     conditions: st.entities.receiver ? [{ condition: 'state', entity_id: st.entities.receiver, state: 'on' }] : [],
@@ -94,8 +95,14 @@ const lightsUp = (st) => [...lights(allCeiling(st), st.lighting.follow.pauseCeil
 const vol = (st, dir) => !st.entities.receiver ? [] : [{ repeat: { count: 4, sequence: [{ action: `media_player.volume_${dir}`, target: ent(st.entities.receiver) }] } }];
 const runScene = (st, id) => {
   const sc = st.scenes.find((x) => x.id === id);
-  return sc ? [{ action: `script.${SCRIPT_ID}`, data: sceneVars(sc, st) }] : [];
+  return sc ? [{ action: `script.${SCRIPT_ID}`, data: sceneVars(sc, st) }, ...sceneCalls(sc, st).map(asAction)] : [];
 };
+const asAction = (c) => {
+  const { entity_id, ...data } = c.data;
+  return { action: `${c.domain}.${c.service}`, target: { entity_id }, ...(Object.keys(data).length ? { data } : {}) };
+};
+const playerIds = (st) => allPlayers(st).map((p) => p.entity).filter(Boolean);
+const toggles = (st) => st.devices.extra.filter((d) => ['switch', 'light', 'fan', 'media', 'tv', 'other'].includes(d.kind));
 /* One vocabulary for "what a press does", shared by the wall button, tags and phone buttons. */
 export const DO_OPTIONS = (st) => [
   ['playpause', 'Play or pause'],
@@ -103,6 +110,7 @@ export const DO_OPTIONS = (st) => [
   ['volup', 'Volume up'],
   ['voldown', 'Volume down'],
   ...st.scenes.map((x) => [`scene:${x.id}`, x.name]),
+  ...toggles(st).map((d) => [`toggle:${d.id}`, `Switch ${d.name}`]),
   ['none', 'Nothing'],
 ];
 const seqFor = (st, key) =>
@@ -111,6 +119,7 @@ const seqFor = (st, key) =>
   : key === 'volup' ? vol(st, 'up')
   : key === 'voldown' ? vol(st, 'down')
   : key && key.startsWith('scene:') ? runScene(st, key.slice(6))
+  : key && key.startsWith('toggle:') ? st.devices.extra.filter((d) => d.id === key.slice(7)).map((d) => asAction(callFor(d, 'toggle')))
   : [];
 
 export function buildScripts(st) {
@@ -233,6 +242,16 @@ export function buildExtras(st, hass) {
       choose.push(on('down', say(ph, `No answer for ${st.health.wait} minutes. Open Settings, System, Health to see more.`, { tag: 'tcc-down' }, '{{ trigger.to_state.name }} stopped answering')));
     }
   }
+  /* A door or motion sensor marked to pause the movie, and sensors with a warning level. */
+  const pausers = st.devices.extra.filter((d) => d.kind === 'binary' && d.pause).flatMap((d) => d.ids);
+  if (pausers.length && playerIds(st).length) {
+    triggers.push({ trigger: 'state', entity_id: pausers, to: 'on', id: 'door' });
+    choose.push(on('door', [{ action: 'media_player.media_pause', target: { entity_id: playerIds(st) } }]));
+  }
+  st.devices.extra.filter((d) => d.kind === 'sensor' && d.warn !== undefined && d.warn !== '' && ph.length).forEach((d, i) => {
+    triggers.push({ trigger: 'numeric_state', entity_id: d.ids, above: Number(d.warn), id: `warn${i}` });
+    choose.push(on(`warn${i}`, say(ph, `Now {{ trigger.to_state.state }}{{ trigger.to_state.attributes.unit_of_measurement | default('') }}. The warning level is ${d.warn}.`, { tag: `tcc-warn${i}` }, `${d.name} is high`)));
+  });
   const B = SC.button;
   if (B.entity) {
     const kind = "(trigger.to_state.attributes.event_type | default('') | lower)";

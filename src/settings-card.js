@@ -7,8 +7,10 @@ import { SET_DEFAULTS, SECTIONS, settingsOf, seeStates } from './settings-model.
 import './slider.js';
 import { partsStatus, installParts, isAdmin, followEntity, hasOldYaml } from './parts.js';
 import { installMore } from './settings-more.js';
+import { installDevices } from './settings-devices.js';
+import { canPower, HELPER_DOMAINS } from './devices.js';
 
-const VERSION = '1.8';
+const VERSION = '1.9';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -144,12 +146,14 @@ class TheaterSettingsCard extends TcBase {
     const settings = {};
     /* Only the sections changed in this sitting are written, so nothing else can be disturbed. */
     SECTIONS.forEach((k) => this._changed.has(k) && (settings[k] = clone(this.d[k])));
+    const tabsTouched = this._changed.has('devices') && JSON.stringify((this._orig.devices || {}).tabs || []) !== JSON.stringify(this.d.devices.tabs);
     const old = this._data.changes || [];
     const changes = undo ? old.filter((c) => !(c.t === undo.t && c.label === undo.label && c.sec === undo.sec)) : [...this._diff(this._orig || {}, this.d), ...old].slice(0, 12);
     this._dirty = false;
     const ok = await this._saveData({ settings, changes });
     this._draft = null;
     if (ok && !undo) this._say('Saved');
+    if (ok && tabsTouched) this._syncTabs(false);
     /* Device or level changes can alter the Follow the movie rule, so keep it in step. */
     await this._refreshParts();
     if (this._parts && this._parts.overall !== 'none' && this._parts.overall !== 'ok' && isAdmin(this._hass)) await this._installParts(true);
@@ -312,15 +316,15 @@ class TheaterSettingsCard extends TcBase {
       );
     };
     const lg = this._lightGroups().slice(0, 3);
-    return html`${this._card('Theater', role('projector', 'Projector', ['media_player']), role('receiver', 'Receiver', ['media_player']), role('player', 'Apple TV', ['media_player']), role('remote', 'Apple TV remote', ['remote']))}
-      ${this._card('Basement', role('music', 'Music player', ['media_player']))}
+    return html`<div class="cols"><div class="stack">${this._playersCard()}
+      ${this._card('Core equipment', role('projector', 'Projector', ['media_player']), role('receiver', 'Receiver', ['media_player']), role('music', 'Music player', ['media_player']))}
       ${this._card(
         'Lights',
         ...lg.map(([n, ids]) => {
           const live = ids.filter((id) => this._up(this._st(id))).length;
           return this._row(n, ids.length ? `${ids.length} ${ids.length === 1 ? 'light' : 'lights'}, ${live} responding` : 'No lights chosen', html`<button class="val" @click=${() => (this._sec = 'lighting')}>Edit in Lighting</button>`, html`<span class="dot ${!ids.length ? '' : live === ids.length ? 'g' : 'o'}"></span>`);
         })
-      )}`;
+      )}</div><div class="stack">${this._addedCards()}</div></div>`;
   }
 
   /* ---------- Theater ---------- */
@@ -450,6 +454,7 @@ class TheaterSettingsCard extends TcBase {
             this._row('Fade time', '', this._stepper(s.fade, (v) => upd({ fade: v }), { step: 1, min: 0, max: 20, unit: ' s', label: 'Fade time' }))
           )}
         </div>
+        ${this._sceneDevices(s, upd)}
         ${s.fixed
           ? html`<p class="sub">The power button uses this scene, so it cannot be deleted.</p>`
           : html`<div>
@@ -797,6 +802,7 @@ class TheaterSettingsCard extends TcBase {
     if (sh.type === 'pick') return this._renderPick(sh);
     const wrap = (label, body) => html`<div class="veil2" @click=${close}></div><div class="sheet" style="left:0;right:0;top:20px;max-width:560px;margin:0 auto" role="dialog" aria-label=${label}>${body}</div>`;
     if (['opts', 'list', 'howto', 'log', 'news', 'copy'].includes(sh.type)) return this._renderSheetMore(sh, wrap, close);
+    if (sh.type === 'player' || sh.type === 'dev') return this._renderSheetDev(sh, wrap, close);
     if (sh.type === 'text') {
       const ok = () => {
         const v = (sh.value || '').trim();
@@ -875,6 +881,9 @@ class TheaterSettingsCard extends TcBase {
         <div class="setrow"><span>TV</span><div class="ctl">
           <button class="val" @click=${() => this._pick({ title: 'Choose the TV', crumb: `Basement, ${r.name}`, domains: ['media_player'], multi: false, selected: r.tv ? [r.tv.entity] : [], done: (ids) => { if (ids[0]) { const nm = this._name(ids[0]); upd({ tv: { name: nm, entity: ids[0] }, sources: { Music: 'Music', TV: nm, Theater: 'Theater' } }); } reopen(); } })}>${r.tv ? r.tv.name : 'Choose'}</button>
           ${r.tv ? html`<button class="val red" @click=${() => upd({ tv: null, sources: { Music: 'Music', Theater: 'Theater' } })}>No TV</button>` : nothing}</div></div>
+        ${r.tv ? html`<div class="setrow"><span>Turn the TV on with<br /><small class="sub">${r.tv.onWith ? this._name(r.tv.onWith) : canPower(r.tv.entity, this._st(r.tv.entity), true) ? 'The TV itself. Nothing else needed.' : 'This TV does not accept a power-on command. Pick a script, switch or button that wakes it.'}</small></span><div class="ctl">
+          <button class="val ${r.tv.onWith || canPower(r.tv.entity, this._st(r.tv.entity), true) ? '' : 'go'}" @click=${() => this._pick({ title: 'What turns this TV on?', crumb: `Basement, ${r.name}`, domains: HELPER_DOMAINS, multi: false, selected: r.tv.onWith ? [r.tv.onWith] : [], done: (ids) => { ids[0] && upd({ tv: { ...r.tv, onWith: ids[0] } }); reopen(); } })}>Choose</button>
+          ${r.tv.onWith ? html`<button class="val red" @click=${() => upd({ tv: { ...r.tv, onWith: '' } })}>Clear</button>` : nothing}</div></div>` : nothing}
         <div class="setrow"><span>Volume limit</span><div class="ctl">${this._stepper(r.limit, (v) => upd({ limit: v }), { step: 5, min: 20, max: 100, label: 'Volume limit' })}</div></div>
         <div class="btnrow"><button class="key go" @click=${close}>Done</button></div>`);
     }
@@ -950,6 +959,7 @@ class TheaterSettingsCard extends TcBase {
 }
 
 installMore(TheaterSettingsCard);
+installDevices(TheaterSettingsCard);
 
 if (!customElements.get('theater-settings-card')) {
   customElements.define('theater-settings-card', TheaterSettingsCard);

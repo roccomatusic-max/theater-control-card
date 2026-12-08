@@ -1,6 +1,6 @@
 {
   "name": "theater-control-card",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Home theater control screens for Home Assistant: theater, lighting, basement audio and settings.",
   "private": true,
   "scripts": {

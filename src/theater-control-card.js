@@ -7,10 +7,12 @@ import './slider.js';
 import { ArtLoader } from './art.js';
 import { loadData, saveData, watchData } from './base.js';
 import { Notes, noteCss } from './notes.js';
-import { settingsOf, seeStates, sceneVars, sceneDetail, sceneChanges } from './settings-model.js';
+import { settingsOf, seeStates, sceneVars, sceneDetail, sceneChanges, allPlayers } from './settings-model.js';
+import { sceneCalls, devicesAt } from './devices.js';
+import { extrasPill, extrasSheet, tileCss } from './tiles.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -124,7 +126,7 @@ class TheaterControlCard extends LitElement {
     _data: { state: true },
   };
 
-  static styles = [styles, noteCss];
+  static styles = [styles, noteCss, tileCss];
 
   static getStubConfig() {
     return {};
@@ -201,6 +203,16 @@ class TheaterControlCard extends LitElement {
     const legacy = st.legacy;
     if (legacy) ['projector', 'receiver', 'player', 'remote'].forEach((k) => sv.entities && sv.entities[k] && (c.entities[k] = sv.entities[k]));
     else c.entities = { projector: st.entities.projector, receiver: st.entities.receiver, player: st.entities.player, remote: st.entities.remote };
+    /* More than one player: the screen follows whichever is chosen, and the player switch replaces the source row. */
+    this._players = legacy ? [] : allPlayers(st).filter((p) => p.entity);
+    if (this._players.length > 1) {
+      const act = this._players.find((p) => p.id === this._playerId) || this._players[0];
+      this._playerId = act.id;
+      c.entities.player = act.entity;
+      c.entities.remote = act.remote || '';
+      c.sources = [];
+    }
+    this._sceneSt = st;
     this._offGen = null;
     /* With the Home Assistant parts installed, lights and scenes come from Settings, never from a file. */
     const parts = !!this._hass && hasScript(this._hass);
@@ -233,7 +245,7 @@ class TheaterControlCard extends LitElement {
     this._unset = legacy ? [] : [['Projector', c.entities.projector], ['Receiver', c.entities.receiver], ['Apple TV', c.entities.player], ['Theater lights', c.lights.length]].filter(([, v]) => !v).map(([n]) => n);
     this._needSetup = !!this._hass && !parts && !legacy;
     this._partsSeen = parts;
-    this._watched = [...Object.values(c.entities), ...c.lights.flatMap((l) => l.ids), ...c.scenes.map((x) => x.script), c.all_off, 'sun.sun', this._followAuto].filter(Boolean);
+    this._watched = [...Object.values(c.entities), ...(this._players || []).map((p) => p.entity), ...devicesAt(st, 'theater').flatMap((d) => d.ids), ...c.lights.flatMap((l) => l.ids), ...c.scenes.map((x) => x.script), c.all_off, 'sun.sun', this._followAuto].filter(Boolean);
     this._sig = [];
   }
   async _reloadData() {
@@ -250,6 +262,7 @@ class TheaterControlCard extends LitElement {
     this._hass = hass;
     seeStates(hass.states);
     this._notes.check(hass);
+    this._syncPlayer(hass);
     if (first) {
       watchData(hass);
       this._reloadData();
@@ -436,7 +449,32 @@ class TheaterControlCard extends LitElement {
     if (s.gen) {
       this._lastGen = s.gen.id;
       this._call('script', 'turn_on', { entity_id: s.script, variables: s.vars });
+      this._extras(s.gen);
     } else this._call('script', 'turn_on', { entity_id: s.script });
+  }
+  /* Added devices a scene sets are sent straight from here, alongside the scene itself. */
+  _extras(scene) {
+    if (!this._sceneSt) return;
+    sceneCalls(scene, this._sceneSt).forEach((c) => this._hass.callService(c.domain, c.service, c.data).catch(() => {}));
+  }
+  _pickPlayer(p) {
+    this._haptic('light');
+    this._playerId = p.id;
+    this._playerAt = Date.now();
+    const r = this._config.entities.receiver;
+    if (p.source && r) this._call('media_player', 'select_source', { entity_id: r, source: p.source });
+    this._applySettings();
+  }
+  _syncPlayer(hass) {
+    const list = this._players || [];
+    if (list.length < 2 || Date.now() - (this._playerAt || 0) < 4000) return;
+    const r = hass.states[this._config.entities.receiver];
+    const src = r && r.attributes.source;
+    const m = src && list.find((p) => p.source && p.source === src);
+    if (m && m.id !== this._playerId) {
+      this._playerId = m.id;
+      this._applySettings();
+    }
   }
   _holdStart(e) {
     if (e.button !== undefined && e.button !== 0) return;
@@ -453,6 +491,7 @@ class TheaterControlCard extends LitElement {
       if (this._offGen) {
         this._lastGen = this._offGen.gen.id;
         this._call('script', 'turn_on', { entity_id: this._offGen.script, variables: this._offGen.vars });
+        this._extras(this._offGen.gen);
       } else this._call('script', 'turn_on', { entity_id: this._config.all_off });
       this._hintTimer = setTimeout(() => (this._hint = ''), 2200);
     }, (Number(this._config.hold) || 0.9) * 1000);
@@ -558,7 +597,7 @@ class TheaterControlCard extends LitElement {
           <div class="rule"></div>
           ${this._renderLights()}
         </div>
-        ${this._renderEquip()} ${this._renderDark()} ${this._notes.render()}
+        ${this._renderEquip()} ${this._renderDark()} ${extrasSheet(this, 'theater')} ${this._notes.render()}
       </div>
     `;
   }
@@ -639,6 +678,7 @@ class TheaterControlCard extends LitElement {
         ${missing.length || this._needSetup || (this._unset || []).length ? this._renderSetup(missing) : nothing}
         <div class="top-right">
           <span class="hint ${this._hint ? 'show' : ''}" role="status">${this._hint}</span>
+          ${extrasPill(this, 'theater')}
           <span class="clock">${now}</span>
           <button
             class="hold ${this._holding ? 'holding' : ''}"
@@ -765,7 +805,9 @@ class TheaterControlCard extends LitElement {
         <div class="spill ${picUrl && view === 'playing' ? 'on' : ''}" style=${picUrl ? `background-image:url("${picUrl}")` : ''}></div>
         <div class="scrim"></div>
         <div class="stage-top">
-          <span class="app">${live ? p.attributes.app_name || 'Apple TV' : ''}</span>
+          ${(this._players || []).length > 1
+            ? html`<div class="seg" role="group" aria-label="Player">${this._players.map((x) => html`<button aria-pressed=${x.id === this._playerId} @click=${() => this._pickPlayer(x)}>${x.name}</button>`)}</div>`
+            : html`<span class="app">${live ? p.attributes.app_name || 'Apple TV' : ''}</span>`}
           ${hasRemote
             ? html`<div class="seg" role="group" aria-label="Stage view">
                 <button aria-pressed=${view === 'playing'} @click=${() => (this._view = 'playing')}>Now playing</button>

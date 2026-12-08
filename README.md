@@ -47,6 +47,14 @@ Your devices, scenes, rooms and looks are stored in Home Assistant, so updates n
 
 These are managed by the card. Changes made to them by hand are replaced at the next update.
 
+## Adding your own devices
+
+Settings, Devices, **Add a device** takes anything Home Assistant knows about: lights, plugs, TVs, media players, shades, fans, thermostats, sensors, door sensors, locks, cameras, scripts and vacuums. Each gets controls that suit its type. You choose where it shows: behind a **Devices** button on the Theater, Lighting or Basement tab, on a tab of your own, or nowhere (scenes only).
+
+A tab of your own is a real dashboard tab using `custom:theater-more-card`. An admin's save adds it to the dashboard automatically.
+
+**Add a player** adds a Blu-ray player, console or second streamer. With more than one, the Theater tab shows a player switch that also changes the receiver input.
+
 ## Messages
 
 Anyone signed in to Home Assistant can open the **Message** tab and send the theater a note. It appears on whichever theater tab is open, with reply buttons. A message can also pause the movie and raise the lights, or be said out loud.
@@ -76,6 +84,8 @@ Open `preview/index.html` in a browser to try changes against demo devices.
 | `src/basement-card.js` | Basement tab |
 | `src/settings-card.js`, `src/settings-more.js` | Settings tab |
 | `src/message-card.js` | Message tab |
+| `src/more-card.js`, `src/tiles.js`, `src/devices.js` | Your own tabs and the tiles for added devices |
+| `src/settings-devices.js` | Players, added devices and tabs in Settings |
 | `src/notes.js` | Notes between the house and the theater |
 | `src/settings-model.js` | Every setting and its starting value |
 | `src/parts.js` | The scripts, rules and helpers that Set up installs |
