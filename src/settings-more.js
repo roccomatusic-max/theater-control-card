@@ -1,8 +1,10 @@
 import { html, nothing } from 'lit';
 import { ACTS, phones, phoneName, notesHere, setNotesHere } from './notes.js';
-import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION } from './parts.js';
+import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.js';
+import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.10', 'An Apps view on the Theater tab that opens any app on the player. Showtime: set when the movie starts and the scene runs by itself. A watch log of what played and for how long.'],
   ['1.9', 'Add any device, with controls that suit its type, on any tab or a tab of your own. Several players with a switch on the Theater tab. Scenes can set added devices. TVs that cannot be switched on over the network no longer show an error.'],
   ['1.8', 'Custom color reaches deep colors: a brightness slider, seven deep presets, and full strength that is easy to hit on the wheel.'],
   ['1.7', 'Saving is safer: a screen left open can no longer undo newer settings, and every save is checked. No more example device names; every slot starts empty until you choose.'],
@@ -15,6 +17,7 @@ export const CHANGELOG = [
 ];
 
 const LABELS = {
+  'theater.apps': 'Apps on the Theater tab', 'theater.showLead': 'Warm-up before showtime',
   'theater.maxVolume': 'Maximum volume', 'theater.usualVolume': 'Usual volume', 'theater.step': 'Volume step', 'theater.hold': 'Power button hold time', 'theater.art': 'Show artwork', 'theater.ends': 'Show the end time', 'theater.badge': 'Sound format badge', 'theater.sources': 'Source buttons',
   'display.title': 'Home screen title', 'display.dark': 'Dark-room mode', 'display.darkDelay': 'Dark-room start', 'display.darkWake': 'Dark-room controls time', 'display.clock': 'Clock', 'display.dim': 'Dim after sunset', 'display.plan': 'Room plan style', 'display.haptics': 'Vibrate on tap',
   'entities.projector': 'Projector', 'entities.receiver': 'Receiver', 'entities.player': 'Apple TV', 'entities.remote': 'Apple TV remote', 'entities.music': 'Music player',
@@ -32,6 +35,7 @@ const INDEX = [
   ['Add a device', 'Plugs, shades, fans, TVs, sensors, locks, cameras', 'devices'], ['Add a player', 'Blu-ray, console, second streamer', 'devices'],
   ['Projector', 'Which device is the projector', 'devices'], ['Receiver', 'Which device sets theater volume', 'devices'], ['Apple TV', 'Which device plays the movie', 'devices'], ['Music player', '', 'devices'],
   ['Maximum level', 'Maximum volume. The slider stops here', 'theater'], ['Usual level', 'Usual volume. The small marker on the volume bar', 'theater'], ['Plus and minus step', 'Volume step', 'theater'], ['Hold time', 'Power button', 'theater'], ['Source buttons', 'Inputs on the home screen', 'theater'], ['Show artwork', 'Poster on the home screen', 'theater'], ['Show the end time', '', 'theater'], ['Show the sound format badge', 'Dolby Atmos, DTS', 'theater'],
+  ['Apps on the Theater tab', 'App launcher, Netflix, Disney+', 'theater'], ['Warm-up before showtime', 'Showtime', 'theater'], ['Watch log', 'What played and for how long', 'system'],
   ['Scenes', 'Movie Night, Gaming, Intermission, All Off', 'scenes'],
   ['Ceiling', 'Ceiling lights and their layout', 'lighting'], ['Follow the movie', 'Light levels when playing and paused', 'lighting'], ['Match the movie', 'Color strength from the artwork', 'lighting'], ['Preset colors', '', 'lighting'], ['Saved looks', '', 'lighting'], ['Screen side off', 'Lights nearest the screen', 'lighting'],
   ['Rooms', 'Audio zones, TVs and volume limits', 'basement'], ['Rooms included', 'Mute all', 'basement'],
@@ -251,6 +255,19 @@ export function installMore(C) {
         <div class="scroll">${log.length ? log.map((e) => html`<div class="setrow"><span>${e.t}<br /><small class="sub">${e.dir === 'out' ? `Sent to ${e.f}` : `From ${e.f || 'the house'}`}, ${when(e.n * 1000)}</small></span></div>`) : html`<p class="sub">No notes yet.</p>`}</div>
         <div class="btnrow">${log.length ? html`<button class="key" @click=${() => this._saveData({ noteLog: [] })}>Clear</button>` : nothing}<button class="key go" @click=${close}>Done</button></div>`);
     }
+    if (sh.type === 'watch') {
+      const log = this._data.watchLog || [];
+      const date = (n) => new Date(n * 1000).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+      const text = log.map((e) => `${date(e.n)}\t${e.t}\t${e.app || ''}\t${hours(e.d)}`).join('\n');
+      return wrap('Watch log', html`<p class="sheet-title" style="margin-bottom:2px">Watch log</p>
+        <p class="sub" style="margin:0 0 8px">${log.length ? `${log.length} showings, ${hours(log.reduce((n, e) => n + e.d, 0))} in all` : sh.busy ? 'Reading Home Assistant history' : 'Nothing yet. Anything that plays for five minutes or more is listed here.'}</p>
+        <div class="scroll">${log.map((e) => html`<div class="setrow"><span>${e.t}<br /><small class="sub">${date(e.n)}${e.app ? `, ${e.app}` : ''}${e.p && e.p !== e.app ? `, on ${e.p}` : ''}</small></span><span class="where">${hours(e.d)}${e.len && e.len >= e.d ? ` of ${hours(e.len)}` : ''}</span></div>`)}</div>
+        <div class="btnrow">
+          ${log.length ? html`<button class="key danger" @click=${() => this._confirm('Clear the watch log?', 'Showings from the last ten days will come back from Home Assistant history.', 'Clear', () => this._saveData({ watchLog: [] }))}>Clear</button>
+            <button class="key" @click=${() => (this._sheet = { type: 'copy', title: 'Watch log as text', hint: 'Copy this and paste it into a note or a spreadsheet. Columns are date, title, app and time watched.', text })}>Copy as text</button>` : nothing}
+          <button class="key go" @click=${close}>Done</button>
+        </div>`);
+    }
     if (sh.type === 'news') {
       return wrap("What's new", html`<p class="sheet-title">What's new</p>
         <div class="scroll">${CHANGELOG.map(([v, t]) => html`<div class="setrow"><span><b style="font-weight:600">Version ${v}</b><br /><small class="sub">${t}</small></span></div>`)}</div>
@@ -263,6 +280,30 @@ export function installMore(C) {
           <button class="key go" @click=${async () => { try { await navigator.clipboard.writeText(sh.text); this._say('Copied'); } catch (_) { this._say('Could not copy. Select the text and copy it by hand.'); } }}>Copy</button></div>`);
     }
     return nothing;
+  };
+
+  /* ---------- apps, showtime, watch log ---------- */
+  P._appsCard = function () {
+    const t = this.d.theater;
+    const p = this._st(this.d.entities.player);
+    const all = (p && p.attributes.source_list) || [];
+    const chosen = (t.apps || []).filter((a) => all.includes(a));
+    return this._card(
+      'Apps and showtime',
+      this._row('Apps on the Theater tab', !p ? 'Choose the main player first' : !all.length ? 'This player does not list its apps' : chosen.length ? chosen.join(', ') : `The first ${Math.min(12, all.length)} of ${all.length}`, html`<button class="val" ?disabled=${!all.length} @click=${() => this._opts({ title: 'Apps to show', multi: true, options: all.map((a) => [a, a]), selected: chosen, hint: 'Shown in the order you tick them. Choose none to show the first twelve.', done: (v) => this._put('theater', 'apps', v) })}>Choose</button>`),
+      this._row('Warm-up before showtime', this._hass.states[SHOW] ? 'How early the scene starts, so the projector is ready' : 'Showtime needs one more part. Tap Update under System.', this._stepper(t.showLead == null ? 3 : t.showLead, (v) => this._put('theater', 'showLead', v), { step: 1, min: 0, max: 15, unit: ' min', label: 'Warm-up before showtime' }))
+    );
+  };
+  P._watchCard = function () {
+    const log = this._data.watchLog || [];
+    const month = log.filter((e) => e.n * 1000 > Date.now() - 30 * 864e5);
+    const open = async () => {
+      this._sheet = { type: 'watch', busy: true };
+      const ok = await syncWatch(this);
+      if (this._sheet && this._sheet.type === 'watch') this._sheet = { type: 'watch' };
+      if (!ok) this._say('Home Assistant history could not be read, so this shows what was already kept');
+    };
+    return this._card('Watch log', this._row(month.length ? `${month.length} showings in the last 30 days` : 'Nothing in the last 30 days', month.length ? `${hours(month.reduce((n, e) => n + e.d, 0))} watched` : 'What played and for how long, from Home Assistant history', html`<button class="val" @click=${open}>Open</button>`));
   };
 
   /* ---------- Messages ---------- */

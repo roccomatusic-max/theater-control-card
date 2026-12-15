@@ -10,9 +10,11 @@ import { Notes, noteCss } from './notes.js';
 import { settingsOf, seeStates, sceneVars, sceneDetail, sceneChanges, allPlayers } from './settings-model.js';
 import { sceneCalls, devicesAt } from './devices.js';
 import { extrasPill, extrasSheet, tileCss } from './tiles.js';
+import { syncWatch } from './watch.js';
+import { SHOW } from './parts.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -213,6 +215,9 @@ class TheaterControlCard extends LitElement {
       c.sources = [];
     }
     this._sceneSt = st;
+    this._apps = st.theater.apps || [];
+    this._lead = st.theater.showLead == null ? 3 : st.theater.showLead;
+    this._sceneList = st.scenes;
     this._offGen = null;
     /* With the Home Assistant parts installed, lights and scenes come from Settings, never from a file. */
     const parts = !!this._hass && hasScript(this._hass);
@@ -255,6 +260,10 @@ class TheaterControlCard extends LitElement {
     this._data = data;
     this._applied = true;
     this._applySettings();
+    if (Date.now() - (this._watchAt || 0) > 6 * 3600000) {
+      this._watchAt = Date.now();
+      syncWatch(this);
+    }
   }
 
   set hass(hass) {
@@ -457,6 +466,76 @@ class TheaterControlCard extends LitElement {
     if (!this._sceneSt) return;
     sceneCalls(scene, this._sceneSt).forEach((c) => this._hass.callService(c.domain, c.service, c.data).catch(() => {}));
   }
+  /* ---------- apps ---------- */
+  _launch(app) {
+    const id = this._config.entities.player;
+    const s = this._st(id);
+    this._haptic('light');
+    if (s && ['off', 'standby'].includes(s.state)) this._call('media_player', 'turn_on', { entity_id: id });
+    this._call('media_player', 'select_source', { entity_id: id, source: app });
+    this._view = 'playing';
+    this._say && this._say(`Opening ${app}`);
+  }
+
+  /* ---------- showtime ---------- */
+  _showtime() {
+    const s = this._hass && this._hass.states[SHOW];
+    const ts = s && Number(s.attributes.timestamp);
+    if (!ts || !this._sceneList) return null;
+    const at = (Math.floor(ts / 60) * 60 + (this._lead || 0) * 60) * 1000;
+    const left = at - Date.now();
+    if (left < -10 * 60000) return null;
+    const scene = this._sceneList[ts % 60] || this._sceneList[0];
+    const clock = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const mins = Math.ceil(left / 60000);
+    const short = left <= 0 ? 'It is showtime' : mins <= 90 ? `Showtime in ${mins} min` : `Showtime ${clock}`;
+    return { at, short, text: left <= 0 ? 'It is showtime' : `Showtime at ${clock}, in ${mins >= 120 ? `${Math.round(mins / 60)} hours` : `${mins} min`}`, sceneName: scene ? scene.name : 'The scene', sceneIdx: ts % 60 };
+  }
+  _openShow() {
+    const cur = this._showtime();
+    const d = new Date(cur ? cur.at : Date.now() + 30 * 60000);
+    const idx = cur ? cur.sceneIdx : Math.max(0, (this._sceneList || []).findIndex((x) => x.id === 'movie'));
+    this._show = { time: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, scene: idx };
+    this.requestUpdate();
+  }
+  _setShow(atMs, sceneIdx) {
+    const startGear = Math.max(Date.now() + 5000, atMs - (this._lead || 0) * 60000);
+    const ts = Math.floor(startGear / 60000) * 60 + sceneIdx;
+    this._call('input_datetime', 'set_datetime', { entity_id: SHOW, timestamp: ts });
+    this._show = null;
+    this._haptic('medium');
+    this.requestUpdate();
+  }
+  _renderShow() {
+    const sh = this._show;
+    if (!sh) return nothing;
+    const close = () => { this._show = null; this.requestUpdate(); };
+    const upd = (p) => { this._show = { ...sh, ...p }; this.requestUpdate(); };
+    const scenes = (this._sceneList || []).map((x, i) => [i, x]).filter(([, x]) => !x.fixed);
+    const fromTime = () => {
+      const [h, m] = sh.time.split(':').map(Number);
+      const d = new Date();
+      d.setHours(h, m, 0, 0);
+      if (d.getTime() < Date.now() + 30000) d.setDate(d.getDate() + 1);
+      return d.getTime();
+    };
+    const inMin = (n) => { const d = new Date(Date.now() + n * 60000); upd({ time: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }); };
+    return html`<div class="xt-veil" @click=${close}></div>
+      <div class="xt-sheet" role="dialog" aria-label="Showtime" style="width:min(520px,calc(100% - 28px))">
+        <div class="xt-h" style="margin-bottom:6px"><b class="xt-title">Showtime</b></div>
+        <p class="xt-n" style="margin:0 0 14px;font-size:14px">Pick when the movie starts. The scene runs ${this._lead ? `${this._lead} minutes early so the projector is warm` : 'at that time'}, even if this screen is closed.</p>
+        <div class="xt-r" style="margin-bottom:10px">${[15, 30, 60, 120].map((n) => html`<button class="xt-b" @click=${() => inMin(n)}>${n < 60 ? `In ${n} min` : `In ${n / 60} hr`}</button>`)}</div>
+        <label class="xt-n" for="showtime" style="font-size:14px">Movie starts at</label>
+        <input id="showtime" class="showtime" type="time" .value=${sh.time} @input=${(e) => e.target.value && upd({ time: e.target.value })} />
+        <p class="xt-n" style="margin:14px 0 6px;font-size:14px">Start with</p>
+        <div class="xt-r">${scenes.map(([i, x]) => html`<button class="xt-b ${sh.scene === i ? 'on' : ''}" aria-pressed=${sh.scene === i} @click=${() => upd({ scene: i })}>${x.name}</button>`)}</div>
+        <div class="xt-r" style="margin-top:18px">
+          ${this._showtime() ? html`<button class="xt-b" @click=${() => { this._call('input_datetime', 'set_datetime', { entity_id: SHOW, timestamp: 0 }); close(); }}>Cancel showtime</button>` : nothing}
+          <button class="xt-b" @click=${close}>Close</button>
+          <button class="xt-b on" @click=${() => this._setShow(fromTime(), sh.scene)}>Set showtime</button>
+        </div>
+      </div>`;
+  }
   _pickPlayer(p) {
     this._haptic('light');
     this._playerId = p.id;
@@ -597,7 +676,7 @@ class TheaterControlCard extends LitElement {
           <div class="rule"></div>
           ${this._renderLights()}
         </div>
-        ${this._renderEquip()} ${this._renderDark()} ${extrasSheet(this, 'theater')} ${this._notes.render()}
+        ${this._renderEquip()} ${this._renderDark()} ${extrasSheet(this, 'theater')} ${this._renderShow()} ${this._notes.render()}
       </div>
     `;
   }
@@ -678,6 +757,7 @@ class TheaterControlCard extends LitElement {
         ${missing.length || this._needSetup || (this._unset || []).length ? this._renderSetup(missing) : nothing}
         <div class="top-right">
           <span class="hint ${this._hint ? 'show' : ''}" role="status">${this._hint}</span>
+          ${this._showtime() ? html`<button class="xt-pill" aria-haspopup="dialog" @click=${() => this._openShow()}>${this._showtime().short}</button>` : nothing}
           ${extrasPill(this, 'theater')}
           <span class="clock">${now}</span>
           <button
@@ -711,10 +791,17 @@ class TheaterControlCard extends LitElement {
     const playing = p && p.state === 'playing';
     const pic = live && c.show_art !== false && p.attributes.entity_picture;
     const picUrl = this._art.get(pic ? (this._hass.hassUrl ? this._hass.hassUrl(pic) : pic) : '');
-    const view = this._view === 'remote' && hasRemote ? 'remote' : 'playing';
+    const allApps = (p && p.attributes.source_list) || [];
+    const apps = (this._apps || []).length ? this._apps.filter((a) => allApps.includes(a)) : allApps.slice(0, 12);
+    const view = this._view === 'remote' && hasRemote ? 'remote' : this._view === 'apps' && apps.length ? 'apps' : 'playing';
+    const show = this._showtime();
 
     let body;
-    if (view === 'remote') {
+    if (view === 'apps') {
+      body = html`<div class="apps" role="group" aria-label="Apps">
+        ${apps.map((a) => html`<button aria-pressed=${live && p.attributes.app_name === a} @click=${() => this._launch(a)}>${a}</button>`)}
+      </div>`;
+    } else if (view === 'remote') {
       body = html`
         <div class="remote">
           <div class="pad" role="group" aria-label="Direction pad">
@@ -795,7 +882,12 @@ class TheaterControlCard extends LitElement {
               ? 'No Apple TV is chosen yet.'
               : 'Pick something on the Apple TV and it shows up here.'}
           </p>
-          ${theaterOff && first ? html`<button class="cta" @click=${() => this._runScene(first)}>Start ${first.name}</button>` : nothing}
+          ${show ? html`<p class="showline">${show.text}. ${show.sceneName} starts ${this._lead ? `${this._lead} min before so the projector is warm` : 'then'}.</p>` : nothing}
+          <div class="ctas">
+            ${theaterOff && first ? html`<button class="cta" @click=${() => this._runScene(first)}>Start ${first.name}</button>` : nothing}
+            ${!theaterOff && apps.length ? html`<button class="cta" @click=${() => (this._view = 'apps')}>Open an app</button>` : nothing}
+            ${theaterOff && this._hass.states[SHOW] ? html`<button class="cta quiet" @click=${() => this._openShow()}>${show ? 'Change showtime' : 'Set a showtime'}</button>` : nothing}
+          </div>
         </div>
       `;
     }
@@ -808,10 +900,11 @@ class TheaterControlCard extends LitElement {
           ${(this._players || []).length > 1
             ? html`<div class="seg" role="group" aria-label="Player">${this._players.map((x) => html`<button aria-pressed=${x.id === this._playerId} @click=${() => this._pickPlayer(x)}>${x.name}</button>`)}</div>`
             : html`<span class="app">${live ? p.attributes.app_name || 'Apple TV' : ''}</span>`}
-          ${hasRemote
+          ${hasRemote || apps.length
             ? html`<div class="seg" role="group" aria-label="Stage view">
                 <button aria-pressed=${view === 'playing'} @click=${() => (this._view = 'playing')}>Now playing</button>
-                <button aria-pressed=${view === 'remote'} @click=${() => (this._view = 'remote')}>Remote</button>
+                ${hasRemote ? html`<button aria-pressed=${view === 'remote'} @click=${() => (this._view = 'remote')}>Remote</button>` : nothing}
+                ${apps.length ? html`<button aria-pressed=${view === 'apps'} @click=${() => (this._view = 'apps')}>Apps</button>` : nothing}
               </div>`
             : nothing}
         </div>

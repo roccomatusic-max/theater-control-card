@@ -379,6 +379,64 @@ export const styles = css`
     font-size: 16px;
     max-width: 34ch;
   }
+  .ctas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 22px;
+  }
+  .ctas .cta {
+    margin-top: 0;
+  }
+  .cta.quiet {
+    background: transparent;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--rule-2);
+  }
+  .showline {
+    margin-top: 10px !important;
+    color: var(--lamp) !important;
+  }
+  .apps {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    grid-auto-rows: minmax(64px, 1fr);
+    gap: 10px;
+    align-content: center;
+    overflow-y: auto;
+    padding: 14px 0 4px;
+  }
+  .apps button {
+    min-height: 64px;
+    padding: 0 12px;
+    border-radius: 16px;
+    background: rgba(238, 234, 228, 0.1);
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .apps button[aria-pressed='true'] {
+    background: var(--ink);
+    color: #0a0a0a;
+  }
+  .showtime {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 56px;
+    margin-top: 6px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--key-2);
+    color: var(--ink);
+    font: inherit;
+    font-size: 22px;
+    color-scheme: dark;
+  }
   .cta {
     margin-top: 22px;
     min-height: 54px;

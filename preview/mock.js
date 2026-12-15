@@ -66,6 +66,7 @@
   const SERVICES = { notify: { mobile_app_my_phone: {}, mobile_app_kitchen_tablet: {}, mobile_app_family_phone: {} } };
   S['input_text.theater_scene'] = { state: 'Movie Night', attributes: {} };
   S['script.theater_scene'] = { state: 'off', attributes: {} };
+  S['media_player.theater_apple_tv'].attributes.source_list = ['Netflix', 'Disney+', 'Apple TV', 'Prime Video', 'Max', 'Hulu', 'Plex', 'YouTube', 'Peacock', 'Paramount+', 'ESPN', 'Music', 'Photos', 'Settings'];
   S['media_player.theater_receiver'].attributes.source_list = ['Apple TV', 'Game', 'Media Player', 'Phono'];
   /* The preview starts like a fresh install: no theater.yaml. Add ?legacy to the address to start with it. */
   const LEGACY = location.search.includes('legacy');
@@ -112,6 +113,14 @@
   if (!userData) userData = location.search.includes('empty') || LEGACY ? {} : DEMO;
   const callWS = (m) => {
     if (m.type === 'frontend/get_user_data') return Promise.resolve({ value: JSON.parse(JSON.stringify(userData)) });
+    if (m.type === 'input_datetime/create') { const id = 'input_datetime.' + m.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'); CFG.__helpers = CFG.__helpers || {}; CFG.__helpers[id] = { state: '1970-01-01 00:00:00', attributes: { friendly_name: m.name, timestamp: 0 } }; S[id] = JSON.parse(JSON.stringify(CFG.__helpers[id])); saveCfg(); setTimeout(push, 60); return Promise.resolve({ id }); }
+    if (m.type === 'history/history_during_period') {
+      const n = Date.now() / 1000, d = 86400, out = {};
+      const film = (ago, title, app, len, watched) => [{ s: 'playing', a: { media_title: title, app_name: app, media_duration: len }, lu: n - ago }, { s: 'paused', a: { media_title: title, app_name: app, media_duration: len }, lu: n - ago + watched }, { s: 'idle', a: {}, lu: n - ago + watched + 60 }];
+      out['media_player.theater_apple_tv'] = [...film(6 * d, 'Dune: Part Two', 'Max', 9960, 9800), ...film(4 * d, 'The Bear', 'Hulu', 2100, 4100), ...film(2 * d, 'Top Gun: Maverick', 'Paramount+', 7860, 7700), ...film(1 * d, 'Short clip', 'YouTube', 200, 120), ...film(3000, 'Captain America: Civil War', 'Disney+', 8820, 2532)];
+      (m.entity_ids || []).forEach((id) => (out[id] = out[id] || []));
+      return Promise.resolve(out);
+    }
     if (m.type === 'input_text/create' || m.type === 'input_select/create') {
       const slug = m.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
       const id = m.type.split('/')[0] + '.' + slug;
@@ -217,6 +226,7 @@
       } else if (domain === 'input_select') { set(id, data.options ? data.options[0] : data.option, data.options ? { options: data.options } : {}); helperSave(id); }
       else if (domain === 'input_boolean') set(id, S[id].state === 'on' ? 'off' : 'on');
       else if (domain === 'input_number') set(id, String(data.value));
+      else if (domain === 'input_datetime') { set(id, new Date(data.timestamp * 1000).toISOString().slice(0, 19).replace('T', ' '), { timestamp: data.timestamp }); helperSave(id); }
       else if (domain === 'automation') set(id, S[id].state === 'on' ? 'off' : 'on');
       else if (domain === 'script' && (id === 'script.theater_scene' || id === 'script.theater_control_scene')) {
         const v = data.variables || {};
@@ -242,7 +252,7 @@
         if (service === 'volume_up') set(id, null, { volume_level: Math.min(0.98, (a.volume_level || 0) + 0.005) });
         if (service === 'volume_down') set(id, null, { volume_level: Math.max(0, (a.volume_level || 0) - 0.005) });
         if (service === 'volume_mute') set(id, null, { is_volume_muted: data.is_volume_muted });
-        if (service === 'select_source') set(id, null, { source: data.source });
+        if (service === 'select_source') set(id, null, id === ATV ? { source: data.source, app_name: data.source } : { source: data.source });
         if (service === 'turn_on') set(id, 'on', id.includes('receiver') ? { volume_level: a.volume_level ?? 0.45, source: a.source || 'Apple TV' } : {});
         if (service === 'turn_off') set(id, 'off', { is_volume_muted: false });
         if (service === 'media_pause') set(id, 'paused');

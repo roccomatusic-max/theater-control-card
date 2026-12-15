@@ -86,6 +86,8 @@ export function buildAutomation(st) {
 
 /* ---------- shortcuts, messages and alerts ---------- */
 export const EXTRA_ID = 'theater_control_extras';
+/* Showtime is one date-and-time helper. Its seconds carry which scene to start, so no second helper is needed. */
+export const SHOW = 'input_datetime.theater_showtime';
 const DO = 'theater_do_';
 const KEY = 'theater_key_';
 const ent = (id) => ({ entity_id: id });
@@ -242,6 +244,8 @@ export function buildExtras(st, hass) {
       choose.push(on('down', say(ph, `No answer for ${st.health.wait} minutes. Open Settings, System, Health to see more.`, { tag: 'tcc-down' }, '{{ trigger.to_state.name }} stopped answering')));
     }
   }
+  triggers.push({ trigger: 'time', at: SHOW, id: 'show' });
+  choose.push(on('show', [{ choose: st.scenes.map((sc, i) => ({ conditions: [tmpl(`{{ (state_attr('${SHOW}', 'timestamp') | int(0)) % 60 == ${i} }}`)], sequence: runScene(st, sc.id) })) }]));
   /* A door or motion sensor marked to pause the movie, and sensors with a warning level. */
   const pausers = st.devices.extra.filter((d) => d.kind === 'binary' && d.pause).flatMap((d) => d.ids);
   if (pausers.length && playerIds(st).length) {
@@ -275,7 +279,7 @@ export function buildExtras(st, hass) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameSet = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const staleScripts = (hass, want) => Object.keys(hass.states).filter((id) => id.startsWith(`script.${DO}`) && !want[id.slice(7)]).map((id) => id.slice(7));
-const HELPERS = [MSG, REPLY, SHARED];
+const HELPERS = [MSG, REPLY, SHARED, SHOW];
 export const hasMessages = (hass) => HELPERS.every((id) => hass.states[id]);
 export const isAdmin = (hass) => !hass.user || hass.user.is_admin !== false;
 export const followEntity = (hass) => Object.keys(hass.states).find((id) => id.startsWith('automation.') && hass.states[id].attributes.id === AUTO_ID);
@@ -329,6 +333,7 @@ export async function installParts(hass, st) {
   for (const id of staleScripts(hass, scripts)) await step(`Remove ${id}`, () => hass.callApi('DELETE', `config/script/config/${id}`));
   if (!hass.states[MSG]) await step('Message helper', () => hass.callWS({ type: 'input_text/create', name: 'Theater message', min: 0, max: 255, icon: 'mdi:message-text' }));
   if (!hass.states[REPLY]) await step('Answer helper', () => hass.callWS({ type: 'input_text/create', name: 'Theater reply', min: 0, max: 255, icon: 'mdi:message-reply-text' }));
+  if (!hass.states[SHOW]) await step('Showtime helper', () => hass.callWS({ type: 'input_datetime/create', name: 'Theater showtime', has_date: true, has_time: true, icon: 'mdi:movie-open-play' }));
   const options = sharedOptions(st);
   if (!hass.states[SHARED]) await step('Shared message list', () => hass.callWS({ type: 'input_select/create', name: 'Theater messages', options, icon: 'mdi:format-list-bulleted' }));
   else if (!sameSet(hass.states[SHARED].attributes.options || [], options)) await step('Shared message list', () => hass.callService('input_select', 'set_options', { entity_id: SHARED, options }));

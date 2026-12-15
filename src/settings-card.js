@@ -10,7 +10,7 @@ import { installMore } from './settings-more.js';
 import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 
-const VERSION = '1.9';
+const VERSION = '1.10';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -374,6 +374,7 @@ class TheaterSettingsCard extends TcBase {
           this._row('Show the end time', '', this._sw(t.ends, () => set('ends')(!t.ends), 'Show the end time', 'var(--screen)')),
           this._row('Show the sound format badge', '', this._sw(t.badge, () => set('badge')(!t.badge), 'Show the sound format badge', 'var(--screen)'))
         )}
+        ${this._appsCard()}
       </div>
     </div>`;
   }
@@ -788,6 +789,7 @@ class TheaterSettingsCard extends TcBase {
           'Health',
           this._row(all.every(([, ids]) => ago(ids)[0] === 'g') ? 'Everything is answering' : `${all.filter(([, ids]) => ago(ids)[0] !== 'g').length} of ${all.length} parts need attention`, 'Every device, tests, alerts and the support snapshot', html`<button class="val go" @click=${() => { this._sec = 'health'; }}>Open Health</button>`, html`<span class="dot ${all.every(([, ids]) => ago(ids)[0] === 'g') ? 'g' : 'o'}"></span>`)
         )}
+        ${this._watchCard()}
         ${this._card('Recently changed', this._row(`${(this._data.changes || []).length} saved changes`, 'See them and undo any one', html`<button class="val" @click=${() => { this._sec = 'search'; }}>Open</button>`))}
       </div>
     </div>`;
@@ -801,7 +803,7 @@ class TheaterSettingsCard extends TcBase {
     if (sh.type === 'place') return this._renderPlace(sh);
     if (sh.type === 'pick') return this._renderPick(sh);
     const wrap = (label, body) => html`<div class="veil2" @click=${close}></div><div class="sheet" style="left:0;right:0;top:20px;max-width:560px;margin:0 auto" role="dialog" aria-label=${label}>${body}</div>`;
-    if (['opts', 'list', 'howto', 'log', 'news', 'copy'].includes(sh.type)) return this._renderSheetMore(sh, wrap, close);
+    if (['opts', 'list', 'howto', 'log', 'news', 'copy', 'watch'].includes(sh.type)) return this._renderSheetMore(sh, wrap, close);
     if (sh.type === 'player' || sh.type === 'dev') return this._renderSheetDev(sh, wrap, close);
     if (sh.type === 'text') {
       const ok = () => {
