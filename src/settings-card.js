@@ -10,7 +10,7 @@ import { installMore } from './settings-more.js';
 import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 
-const VERSION = '1.10';
+const VERSION = '1.11';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -803,7 +803,7 @@ class TheaterSettingsCard extends TcBase {
     if (sh.type === 'place') return this._renderPlace(sh);
     if (sh.type === 'pick') return this._renderPick(sh);
     const wrap = (label, body) => html`<div class="veil2" @click=${close}></div><div class="sheet" style="left:0;right:0;top:20px;max-width:560px;margin:0 auto" role="dialog" aria-label=${label}>${body}</div>`;
-    if (['opts', 'list', 'howto', 'log', 'news', 'copy', 'watch'].includes(sh.type)) return this._renderSheetMore(sh, wrap, close);
+    if (['opts', 'list', 'howto', 'log', 'news', 'copy', 'watch', 'appart'].includes(sh.type)) return this._renderSheetMore(sh, wrap, close);
     if (sh.type === 'player' || sh.type === 'dev') return this._renderSheetDev(sh, wrap, close);
     if (sh.type === 'text') {
       const ok = () => {

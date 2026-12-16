@@ -14,7 +14,14 @@ import { syncWatch } from './watch.js';
 import { SHOW } from './parts.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
 
-const VERSION = '1.10.0';
+/* A plain symbol for the kind of app, drawn here. Your own pictures, set in Settings, take its place. */
+const APP_KINDS = [
+  [/music|radio|spotify|pandora|tidal|sonos/i, 'note'], [/photo/i, 'photo'], [/search/i, 'search'], [/arcade|game|steam|xbox|playstation/i, 'game'], [/store|shop/i, 'bag'],
+  [/facetime|zoom|call|meet/i, 'cam'], [/fitness|health|workout/i, 'pulse'], [/podcast/i, 'mic'], [/computer|desktop|airplay/i, 'screen'], [/setting/i, 'gear'],
+  [/f1|espn|sport|nba|nfl|mlb|nhl|racing/i, 'flag'], [/movie|film/i, 'film'],
+];
+const appIcon = (name) => icons[(APP_KINDS.find(([re]) => re.test(name)) || [0, 'playbox'])[1]](30);
+const VERSION = '1.11.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -216,6 +223,7 @@ class TheaterControlCard extends LitElement {
     }
     this._sceneSt = st;
     this._apps = st.theater.apps || [];
+    this._appArt = st.theater.appArt || {};
     this._lead = st.theater.showLead == null ? 3 : st.theater.showLead;
     this._sceneList = st.scenes;
     this._offGen = null;
@@ -799,7 +807,7 @@ class TheaterControlCard extends LitElement {
     let body;
     if (view === 'apps') {
       body = html`<div class="apps" role="group" aria-label="Apps">
-        ${apps.map((a) => html`<button aria-pressed=${live && p.attributes.app_name === a} @click=${() => this._launch(a)}>${a}</button>`)}
+        ${apps.map((a) => html`<button aria-pressed=${live && p.attributes.app_name === a} @click=${() => this._launch(a)}>${(this._appArt || {})[a] ? html`<img alt="" src=${this._appArt[a]} @error=${(e) => (e.target.style.display = 'none')} />` : appIcon(a)}<span>${a}</span></button>`)}
       </div>`;
     } else if (view === 'remote') {
       body = html`

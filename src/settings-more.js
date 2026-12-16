@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.11', 'App tiles have a symbol for the kind of app, can show your own pictures, and no longer stretch.'],
   ['1.10', 'An Apps view on the Theater tab that opens any app on the player. Showtime: set when the movie starts and the scene runs by itself. A watch log of what played and for how long.'],
   ['1.9', 'Add any device, with controls that suit its type, on any tab or a tab of your own. Several players with a switch on the Theater tab. Scenes can set added devices. TVs that cannot be switched on over the network no longer show an error.'],
   ['1.8', 'Custom color reaches deep colors: a brightness slider, seven deep presets, and full strength that is easy to hit on the wheel.'],
@@ -17,7 +18,7 @@ export const CHANGELOG = [
 ];
 
 const LABELS = {
-  'theater.apps': 'Apps on the Theater tab', 'theater.showLead': 'Warm-up before showtime',
+  'theater.apps': 'Apps on the Theater tab', 'theater.appArt': 'Pictures for apps', 'theater.showLead': 'Warm-up before showtime',
   'theater.maxVolume': 'Maximum volume', 'theater.usualVolume': 'Usual volume', 'theater.step': 'Volume step', 'theater.hold': 'Power button hold time', 'theater.art': 'Show artwork', 'theater.ends': 'Show the end time', 'theater.badge': 'Sound format badge', 'theater.sources': 'Source buttons',
   'display.title': 'Home screen title', 'display.dark': 'Dark-room mode', 'display.darkDelay': 'Dark-room start', 'display.darkWake': 'Dark-room controls time', 'display.clock': 'Clock', 'display.dim': 'Dim after sunset', 'display.plan': 'Room plan style', 'display.haptics': 'Vibrate on tap',
   'entities.projector': 'Projector', 'entities.receiver': 'Receiver', 'entities.player': 'Apple TV', 'entities.remote': 'Apple TV remote', 'entities.music': 'Music player',
@@ -268,6 +269,28 @@ export function installMore(C) {
           <button class="key go" @click=${close}>Done</button>
         </div>`);
     }
+    if (sh.type === 'appart') {
+      const slug = (a) => a.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const tryLoad = (url) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; });
+      const match = async () => {
+        let n = 0;
+        for (const a of sh.apps) {
+          if (sh.art[a]) continue;
+          for (const ext of ['png', 'svg', 'jpg', 'webp']) {
+            const url = `/local/apps/${slug(a)}.${ext}`;
+            if (await tryLoad(this._hass.hassUrl ? this._hass.hassUrl(url) : url)) { sh.art[a] = url; n++; break; }
+          }
+        }
+        this._sheet = { ...sh };
+        this._say(n ? `Found ${n} ${n === 1 ? 'picture' : 'pictures'}` : 'No matching files found in www/apps');
+      };
+      return wrap('Pictures for apps', html`<p class="sheet-title" style="margin-bottom:2px">Pictures for apps</p>
+        <p class="sub" style="margin:0 0 8px">Put your own image files in Home Assistant's <b>www</b> folder, inside a folder named <b>apps</b>, named after each app in small letters with dashes, such as <b>${slug(sh.apps[0] || 'my app')}.png</b>. Then tap Find my pictures. They stay on your Home Assistant and are not part of this panel.</p>
+        <div class="scroll">${sh.apps.map((a) => html`<div class="setrow"><span style="flex:0 0 150px">${a}<br /><small class="sub">${slug(a)}.png</small></span>
+          <input class="field" style="min-height:40px" aria-label=${`Picture address for ${a}`} placeholder="/local/apps/${slug(a)}.png" .value=${sh.art[a] || ''} @change=${(e) => { const v = e.target.value.trim(); if (v) sh.art[a] = v; else delete sh.art[a]; }} /></div>`)}</div>
+        <div class="btnrow"><button class="key" @click=${match}>Find my pictures</button><button class="key" @click=${close}>Cancel</button>
+          <button class="key go" @click=${() => { this._put('theater', 'appArt', Object.fromEntries(Object.entries(sh.art).filter(([, v]) => v))); this._sheet = null; }}>Done</button></div>`);
+    }
     if (sh.type === 'news') {
       return wrap("What's new", html`<p class="sheet-title">What's new</p>
         <div class="scroll">${CHANGELOG.map(([v, t]) => html`<div class="setrow"><span><b style="font-weight:600">Version ${v}</b><br /><small class="sub">${t}</small></span></div>`)}</div>
@@ -291,6 +314,7 @@ export function installMore(C) {
     return this._card(
       'Apps and showtime',
       this._row('Apps on the Theater tab', !p ? 'Choose the main player first' : !all.length ? 'This player does not list its apps' : chosen.length ? chosen.join(', ') : `The first ${Math.min(12, all.length)} of ${all.length}`, html`<button class="val" ?disabled=${!all.length} @click=${() => this._opts({ title: 'Apps to show', multi: true, options: all.map((a) => [a, a]), selected: chosen, hint: 'Shown in the order you tick them. Choose none to show the first twelve.', done: (v) => this._put('theater', 'apps', v) })}>Choose</button>`),
+      this._row('Pictures for apps', Object.keys(t.appArt || {}).length ? `${Object.keys(t.appArt).length} apps have your own picture` : 'Each app shows a plain symbol until you give it a picture', html`<button class="val" ?disabled=${!all.length} @click=${() => (this._sheet = { type: 'appart', apps: chosen.length ? chosen : all.slice(0, 12), art: { ...(t.appArt || {}) } })}>Set up</button>`),
       this._row('Warm-up before showtime', this._hass.states[SHOW] ? 'How early the scene starts, so the projector is ready' : 'Showtime needs one more part. Tap Update under System.', this._stepper(t.showLead == null ? 3 : t.showLead, (v) => this._put('theater', 'showLead', v), { step: 1, min: 0, max: 15, unit: ' min', label: 'Warm-up before showtime' }))
     );
   };

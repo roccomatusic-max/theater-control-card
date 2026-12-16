@@ -402,21 +402,36 @@ export const styles = css`
     min-height: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-    grid-auto-rows: minmax(64px, 1fr);
+    grid-auto-rows: minmax(88px, 118px);
     gap: 10px;
     align-content: center;
     overflow-y: auto;
     padding: 14px 0 4px;
   }
   .apps button {
-    min-height: 64px;
-    padding: 0 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 88px;
+    padding: 8px 10px;
     border-radius: 16px;
     background: rgba(238, 234, 228, 0.1);
     color: var(--ink);
-    font-size: 16px;
+    font-size: 14.5px;
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+  .apps button img {
+    height: 44px;
+    max-width: 82%;
+    object-fit: contain;
+    border-radius: 8px;
+  }
+  .apps button svg {
+    opacity: 0.85;
   }
   .apps button[aria-pressed='true'] {
     background: var(--ink);
