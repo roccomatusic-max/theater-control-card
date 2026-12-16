@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.12', 'Find my pictures accepts many more file names and types, and shows which apps it could not match.'],
   ['1.11', 'App tiles have a symbol for the kind of app, can show your own pictures, and no longer stretch.'],
   ['1.10', 'An Apps view on the Theater tab that opens any app on the player. Showtime: set when the movie starts and the scene runs by itself. A watch log of what played and for how long.'],
   ['1.9', 'Add any device, with controls that suit its type, on any tab or a tab of your own. Several players with a switch on the Theater tab. Scenes can set added devices. TVs that cannot be switched on over the network no longer show an error.'],
@@ -272,23 +273,39 @@ export function installMore(C) {
     if (sh.type === 'appart') {
       const slug = (a) => a.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       const tryLoad = (url) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; });
-      const match = async () => {
-        let n = 0;
-        for (const a of sh.apps) {
-          if (sh.art[a]) continue;
-          for (const ext of ['png', 'svg', 'jpg', 'webp']) {
-            const url = `/local/apps/${slug(a)}.${ext}`;
-            if (await tryLoad(this._hass.hassUrl ? this._hass.hassUrl(url) : url)) { sh.art[a] = url; n++; break; }
-          }
+      const EXT = ['png', 'jpg', 'jpeg', 'webp', 'svg', 'avif', 'gif', 'PNG', 'JPG', 'JPEG', 'WEBP'];
+      /* People name files many ways: dashes, underscores, spaces, capitals. Try them all. */
+      const names = (a) => {
+        const low = a.toLowerCase();
+        const bare = low.replace(/[^a-z0-9 ]+/g, '').trim();
+        return [...new Set([slug(a), bare.replace(/ +/g, '_'), bare.replace(/ +/g, ''), bare, a, a.replace(/ +/g, '-'), a.replace(/ +/g, '_'), a.replace(/ +/g, ''), low, `${slug(a)}-icon`, `${slug(a)}-logo`, `${slug(a)}-app-icon`])];
+      };
+      const find = async (a) => {
+        for (const dir of ['apps', 'Apps']) {
+          const urls = names(a).flatMap((n) => EXT.map((e) => `/local/${dir}/${encodeURIComponent(n)}.${e}`));
+          const hits = await Promise.all(urls.map((u) => tryLoad(this._hass.hassUrl ? this._hass.hassUrl(u) : u)));
+          const i = hits.indexOf(true);
+          if (i >= 0) return urls[i];
         }
-        this._sheet = { ...sh };
-        this._say(n ? `Found ${n} ${n === 1 ? 'picture' : 'pictures'}` : 'No matching files found in www/apps');
+        return '';
+      };
+      const match = async () => {
+        this._sheet = { ...sh, busy: true };
+        let n = 0;
+        const missed = [];
+        for (const a of sh.apps) {
+          if (sh.art[a] && (await tryLoad(this._hass.hassUrl ? this._hass.hassUrl(sh.art[a]) : sh.art[a]))) continue;
+          const url = await find(a);
+          if (url) { sh.art[a] = url; n++; } else { delete sh.art[a]; missed.push(a); }
+        }
+        this._sheet = { ...sh, busy: false, missed };
+        this._say(missed.length ? `Found ${n}. No file found for ${missed.length}: ${missed.join(', ')}` : `All ${sh.apps.length} apps have a picture`);
       };
       return wrap('Pictures for apps', html`<p class="sheet-title" style="margin-bottom:2px">Pictures for apps</p>
         <p class="sub" style="margin:0 0 8px">Put your own image files in Home Assistant's <b>www</b> folder, inside a folder named <b>apps</b>, named after each app in small letters with dashes, such as <b>${slug(sh.apps[0] || 'my app')}.png</b>. Then tap Find my pictures. They stay on your Home Assistant and are not part of this panel.</p>
-        <div class="scroll">${sh.apps.map((a) => html`<div class="setrow"><span style="flex:0 0 150px">${a}<br /><small class="sub">${slug(a)}.png</small></span>
+        <div class="scroll">${sh.apps.map((a) => html`<div class="setrow"><span style="flex:0 0 40px;height:40px;display:grid;place-items:center;border-radius:9px;background:var(--key-2)">${sh.art[a] ? html`<img alt="" src=${sh.art[a]} style="max-width:34px;max-height:34px;object-fit:contain" />` : nothing}</span><span style="flex:0 0 132px">${a}<br /><small class="sub" style=${(sh.missed || []).includes(a) ? 'color:var(--lamp)' : ''}>${sh.art[a] ? 'Picture found' : (sh.missed || []).includes(a) ? `No file. Try ${slug(a)}.png` : `${slug(a)}.png`}</small></span>
           <input class="field" style="min-height:40px" aria-label=${`Picture address for ${a}`} placeholder="/local/apps/${slug(a)}.png" .value=${sh.art[a] || ''} @change=${(e) => { const v = e.target.value.trim(); if (v) sh.art[a] = v; else delete sh.art[a]; }} /></div>`)}</div>
-        <div class="btnrow"><button class="key" @click=${match}>Find my pictures</button><button class="key" @click=${close}>Cancel</button>
+        <div class="btnrow"><button class="key" ?disabled=${sh.busy} @click=${match}>${sh.busy ? 'Looking' : 'Find my pictures'}</button><button class="key" @click=${close}>Cancel</button>
           <button class="key go" @click=${() => { this._put('theater', 'appArt', Object.fromEntries(Object.entries(sh.art).filter(([, v]) => v))); this._sheet = null; }}>Done</button></div>`);
     }
     if (sh.type === 'news') {

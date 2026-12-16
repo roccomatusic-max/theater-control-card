@@ -21,7 +21,7 @@ const APP_KINDS = [
   [/f1|espn|sport|nba|nfl|mlb|nhl|racing/i, 'flag'], [/movie|film/i, 'film'],
 ];
 const appIcon = (name) => icons[(APP_KINDS.find(([re]) => re.test(name)) || [0, 'playbox'])[1]](30);
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 
 const DEFAULTS = {
   title: 'Theater',
