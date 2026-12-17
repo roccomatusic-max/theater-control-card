@@ -21,7 +21,7 @@ const APP_KINDS = [
   [/f1|espn|sport|nba|nfl|mlb|nhl|racing/i, 'flag'], [/movie|film/i, 'film'],
 ];
 const appIcon = (name) => icons[(APP_KINDS.find(([re]) => re.test(name)) || [0, 'playbox'])[1]](30);
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -481,6 +481,11 @@ class TheaterControlCard extends LitElement {
     this._haptic('light');
     if (s && ['off', 'standby'].includes(s.state)) this._call('media_player', 'turn_on', { entity_id: id });
     this._call('media_player', 'select_source', { entity_id: id, source: app });
+    /* Put the receiver on this player's input too, so the app is what you actually see. */
+    const act = (this._players || []).find((x) => x.entity === id);
+    const r = this._config.entities.receiver;
+    const rs = this._st(r);
+    if (act && act.source && rs && rs.attributes.source !== act.source) this._call('media_player', 'select_source', { entity_id: r, source: act.source });
     this._view = 'playing';
     this._say && this._say(`Opening ${app}`);
   }

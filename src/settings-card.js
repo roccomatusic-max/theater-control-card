@@ -3,14 +3,14 @@ import { TcBase, watchData } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra, settingsCss } from './extra.js';
-import { SET_DEFAULTS, SECTIONS, settingsOf, seeStates } from './settings-model.js';
+import { SET_DEFAULTS, SECTIONS, settingsOf, seeStates, allPlayers } from './settings-model.js';
 import './slider.js';
 import { partsStatus, installParts, isAdmin, followEntity, hasOldYaml } from './parts.js';
 import { installMore } from './settings-more.js';
 import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 
-const VERSION = '1.14';
+const VERSION = '1.15';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -338,7 +338,13 @@ class TheaterSettingsCard extends TcBase {
       a.splice(i + by, 0, x);
       this._put('theater', 'sources', a);
     };
-    const list = (this._st(this.d.entities.receiver)?.attributes.source_list || []).filter((n) => !srcs.some((s) => s.source === n));
+    const rcv = this._st(this.d.entities.receiver);
+    const inputs = (rcv && rcv.attributes.source_list) || [];
+    const now = rcv && rcv.attributes.source;
+    const list = inputs.filter((n) => !srcs.some((s) => s.source === n));
+    const players = allPlayers(this.d);
+    /* Inputs come straight from the receiver, so a name can never be mistyped. */
+    const pickInput = (title, current, done, from = inputs) => this._opts({ title, options: from.map((x) => [x, x, x === now ? 'The receiver is on this now' : '']), selected: current ? [current] : [], hint: 'These are the inputs your receiver reports to Home Assistant.', done });
     return html`<div class="cols">
       <div class="stack">
         ${this._card(
@@ -355,18 +361,21 @@ class TheaterSettingsCard extends TcBase {
           ...srcs.map((s, i) =>
             this._row(
               s.name,
-              `Receiver input: ${s.source}`,
+              !inputs.length ? `Receiver input: ${s.source}` : inputs.includes(s.source) ? `Receiver input: ${s.source}${now === s.source ? '. The receiver is on this now.' : ''}` : `"${s.source}" is not an input on this receiver. Tap Input to fix it.`,
               html`<button class="val sq" aria-label="Move up" ?disabled=${i === 0} @click=${() => move(i, -1)}>${icons.up(18)}</button>
                 <button class="val sq" aria-label="Move down" ?disabled=${i === srcs.length - 1} @click=${() => move(i, 1)}>${icons.down(18)}</button>
+                <button class="val ${inputs.length && !inputs.includes(s.source) ? 'go' : ''}" ?disabled=${!inputs.length} @click=${() => pickInput(`Receiver input for ${s.name}`, s.source, (v) => this._put('theater', 'sources', srcs.map((x, j) => (j === i ? { ...x, source: v } : x))))}>Input</button>
                 <button class="val" @click=${() => this._askText('Button name', s.name, (v) => this._put('theater', 'sources', srcs.map((x, j) => (j === i ? { ...x, name: v } : x))))}>Rename</button>
-                <button class="val red" ?disabled=${srcs.length < 2} @click=${() => this._put('theater', 'sources', srcs.filter((_, j) => j !== i))}>Remove</button>`
+                <button class="val red" @click=${() => this._put('theater', 'sources', srcs.filter((_, j) => j !== i))}>Remove</button>`,
+              inputs.length ? html`<span class="dot ${inputs.includes(s.source) ? 'g' : 'o'}"></span>` : ''
             )
           ),
           this._row(
             'Add a source',
-            list.length ? `Unused receiver inputs: ${list.join(', ')}` : 'Type the receiver input name exactly',
-            html`<button class="val go" @click=${() => this._askText('Receiver input name', list[0] || '', (v) => this._put('theater', 'sources', [...srcs, { name: v, source: v }]), 'Game')}>Add</button>`
-          )
+            !rcv ? 'Choose the receiver under Devices first' : !inputs.length ? 'The receiver is not listing its inputs. Turn it on and come back.' : list.length ? `${list.length} receiver inputs not used yet` : 'Every receiver input already has a button',
+            html`<button class="val go" ?disabled=${!list.length || srcs.length >= 6} @click=${() => pickInput('Which receiver input?', '', (v) => v && this._put('theater', 'sources', [...srcs, { name: v, source: v }]), list)}>Add</button>`
+          ),
+          this._row('Player inputs', players.map((p) => `${p.name}: ${p.source || 'not set'}`).join('. '), html`<button class="val" @click=${() => this._go('devices', players[0].name)}>Set under Devices</button>`)
         )}
         ${this._card(
           'Now playing',

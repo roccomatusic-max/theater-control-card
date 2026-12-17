@@ -120,6 +120,12 @@ export function settingsOf(data) {
     out.lighting.entry = keep(out.lighting.entry);
     out.basement.rooms = (out.basement.rooms || []).filter((r) => real(r.zone)).map((r) => (r.tv && !real(r.tv.entity) ? { ...r, tv: null } : r));
   }
+  if (!legacy && known && !(saved.theater && saved.theater.sources)) {
+    /* The example source buttons only stay if the receiver really has inputs by those names. */
+    const r = known[out.entities.receiver];
+    const list = r && r.attributes && r.attributes.source_list;
+    if (list) out.theater.sources = out.theater.sources.filter((x) => list.includes(x.source));
+  }
   out.saved = saved;
   out.legacy = legacy;
   return out;
