@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.13', 'Pictures for apps are now picked straight from your device and saved with your settings. No folder or file names needed.'],
   ['1.12', 'Find my pictures accepts many more file names and types, and shows which apps it could not match.'],
   ['1.11', 'App tiles have a symbol for the kind of app, can show your own pictures, and no longer stretch.'],
   ['1.10', 'An Apps view on the Theater tab that opens any app on the player. Showtime: set when the movie starts and the scene runs by itself. A watch log of what played and for how long.'],
@@ -131,6 +132,7 @@ export function installMore(C) {
       if (Array.isArray(b)) return items(sec, null, a, b);
       Object.keys(b).forEach((key) => {
         if (same(a[key], b[key])) return;
+        if (key === 'appArt') return;
         if (hasIds(a[key]) || hasIds(b[key])) return items(sec, key, a[key] || [], b[key] || []);
         out.push({ t, sec, key, label: LABELS[`${sec}.${key}`] || key, text: simple(b[key]) && simple(a[key]) ? `${fmt(b[key])}, was ${fmt(a[key])}` : 'Edited', old: clone(a[key] ?? null) });
       });
@@ -271,42 +273,65 @@ export function installMore(C) {
         </div>`);
     }
     if (sh.type === 'appart') {
-      const slug = (a) => a.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      const tryLoad = (url) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; });
-      const EXT = ['png', 'jpg', 'jpeg', 'webp', 'svg', 'avif', 'gif', 'PNG', 'JPG', 'JPEG', 'WEBP'];
-      /* People name files many ways: dashes, underscores, spaces, capitals. Try them all. */
-      const names = (a) => {
-        const low = a.toLowerCase();
-        const bare = low.replace(/[^a-z0-9 ]+/g, '').trim();
-        return [...new Set([slug(a), bare.replace(/ +/g, '_'), bare.replace(/ +/g, ''), bare, a, a.replace(/ +/g, '-'), a.replace(/ +/g, '_'), a.replace(/ +/g, ''), low, `${slug(a)}-icon`, `${slug(a)}-logo`, `${slug(a)}-app-icon`])];
-      };
-      const find = async (a) => {
-        for (const dir of ['apps', 'Apps']) {
-          const urls = names(a).flatMap((n) => EXT.map((e) => `/local/${dir}/${encodeURIComponent(n)}.${e}`));
-          const hits = await Promise.all(urls.map((u) => tryLoad(this._hass.hassUrl ? this._hass.hassUrl(u) : u)));
-          const i = hits.indexOf(true);
-          if (i >= 0) return urls[i];
+      const norm = (t) => t.toLowerCase().replace(/\.[a-z0-9]+$/i, '').replace(/[^a-z0-9]+/g, '');
+      /* A picture is shrunk and stored with the settings, so there is no folder to manage and every screen gets it. */
+      const shrink = (file) =>
+        new Promise((ok, bad) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            const max = 112;
+            const k = Math.min(1, max / Math.max(img.naturalWidth || max, img.naturalHeight || max));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round((img.naturalWidth || max) * k));
+            c.height = Math.max(1, Math.round((img.naturalHeight || max) * k));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            URL.revokeObjectURL(url);
+            let out = c.toDataURL('image/webp', 0.9);
+            if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/png');
+            ok(out);
+          };
+          img.onerror = () => { URL.revokeObjectURL(url); bad(new Error('not an image')); };
+          img.src = url;
+        });
+      const setOne = async (a, file) => {
+        if (!file) return;
+        try {
+          sh.art[a] = await shrink(file);
+          this._sheet = { ...sh };
+        } catch (_) {
+          this._say(`${file.name} is not a picture this browser can open. Try a PNG or JPG.`);
         }
-        return '';
       };
-      const match = async () => {
-        this._sheet = { ...sh, busy: true };
+      const setMany = async (files) => {
         let n = 0;
         const missed = [];
-        for (const a of sh.apps) {
-          if (sh.art[a] && (await tryLoad(this._hass.hassUrl ? this._hass.hassUrl(sh.art[a]) : sh.art[a]))) continue;
-          const url = await find(a);
-          if (url) { sh.art[a] = url; n++; } else { delete sh.art[a]; missed.push(a); }
+        for (const f of files) {
+          const fn = norm(f.name);
+          const a = sh.apps.find((x) => norm(x) === fn) || sh.apps.find((x) => fn.includes(norm(x)) || norm(x).includes(fn));
+          if (!a) { missed.push(f.name); continue; }
+          try { sh.art[a] = await shrink(f); n++; } catch (_) { missed.push(f.name); }
         }
-        this._sheet = { ...sh, busy: false, missed };
-        this._say(missed.length ? `Found ${n}. No file found for ${missed.length}: ${missed.join(', ')}` : `All ${sh.apps.length} apps have a picture`);
+        this._sheet = { ...sh };
+        this._say(missed.length ? `Matched ${n}. Could not place: ${missed.join(', ')}. Use Choose next to the app instead.` : `Matched all ${n}`);
       };
+      const pickFile = (multiple, done) => {
+        const i = document.createElement('input');
+        i.type = 'file';
+        i.accept = 'image/*';
+        i.multiple = multiple;
+        i.onchange = () => done([...i.files]);
+        i.click();
+      };
+      const have = sh.apps.filter((a) => sh.art[a]).length;
       return wrap('Pictures for apps', html`<p class="sheet-title" style="margin-bottom:2px">Pictures for apps</p>
-        <p class="sub" style="margin:0 0 8px">Put your own image files in Home Assistant's <b>www</b> folder, inside a folder named <b>apps</b>, named after each app in small letters with dashes, such as <b>${slug(sh.apps[0] || 'my app')}.png</b>. Then tap Find my pictures. They stay on your Home Assistant and are not part of this panel.</p>
-        <div class="scroll">${sh.apps.map((a) => html`<div class="setrow"><span style="flex:0 0 40px;height:40px;display:grid;place-items:center;border-radius:9px;background:var(--key-2)">${sh.art[a] ? html`<img alt="" src=${sh.art[a]} style="max-width:34px;max-height:34px;object-fit:contain" />` : nothing}</span><span style="flex:0 0 132px">${a}<br /><small class="sub" style=${(sh.missed || []).includes(a) ? 'color:var(--lamp)' : ''}>${sh.art[a] ? 'Picture found' : (sh.missed || []).includes(a) ? `No file. Try ${slug(a)}.png` : `${slug(a)}.png`}</small></span>
-          <input class="field" style="min-height:40px" aria-label=${`Picture address for ${a}`} placeholder="/local/apps/${slug(a)}.png" .value=${sh.art[a] || ''} @change=${(e) => { const v = e.target.value.trim(); if (v) sh.art[a] = v; else delete sh.art[a]; }} /></div>`)}</div>
-        <div class="btnrow"><button class="key" ?disabled=${sh.busy} @click=${match}>${sh.busy ? 'Looking' : 'Find my pictures'}</button><button class="key" @click=${close}>Cancel</button>
-          <button class="key go" @click=${() => { this._put('theater', 'appArt', Object.fromEntries(Object.entries(sh.art).filter(([, v]) => v))); this._sheet = null; }}>Done</button></div>`);
+        <p class="sub" style="margin:0 0 8px">Pick a picture from this device for each app. ${have} of ${sh.apps.length} have one. Pictures are saved with your settings, so there is no folder to set up.</p>
+        <div class="scroll">${sh.apps.map((a) => html`<div class="setrow">
+          <span style="display:flex;align-items:center;gap:12px;min-width:0"><span style="flex:0 0 44px;height:44px;display:grid;place-items:center;border-radius:10px;background:var(--key-2)">${sh.art[a] ? html`<img alt="" src=${sh.art[a]} style="max-width:36px;max-height:36px;object-fit:contain" />` : nothing}</span><span>${a}</span></span>
+          <span style="display:flex;gap:6px">${sh.art[a] ? html`<button class="val red" @click=${() => { delete sh.art[a]; this._sheet = { ...sh }; }}>Remove</button>` : nothing}
+            <button class="val ${sh.art[a] ? '' : 'go'}" aria-label=${`Choose a picture for ${a}`} @click=${() => pickFile(false, (f) => setOne(a, f[0]))}>${sh.art[a] ? 'Change' : 'Choose'}</button></span></div>`)}</div>
+        <div class="btnrow"><button class="key" @click=${() => pickFile(true, setMany)}>Choose several at once</button><button class="key" @click=${close}>Cancel</button>
+          <button class="key go" @click=${async () => { this._put('theater', 'appArt', Object.fromEntries(Object.entries(sh.art).filter(([, v]) => v))); this._sheet = null; await this._save(); }}>Save pictures</button></div>`);
     }
     if (sh.type === 'news') {
       return wrap("What's new", html`<p class="sheet-title">What's new</p>
@@ -331,7 +356,7 @@ export function installMore(C) {
     return this._card(
       'Apps and showtime',
       this._row('Apps on the Theater tab', !p ? 'Choose the main player first' : !all.length ? 'This player does not list its apps' : chosen.length ? chosen.join(', ') : `The first ${Math.min(12, all.length)} of ${all.length}`, html`<button class="val" ?disabled=${!all.length} @click=${() => this._opts({ title: 'Apps to show', multi: true, options: all.map((a) => [a, a]), selected: chosen, hint: 'Shown in the order you tick them. Choose none to show the first twelve.', done: (v) => this._put('theater', 'apps', v) })}>Choose</button>`),
-      this._row('Pictures for apps', Object.keys(t.appArt || {}).length ? `${Object.keys(t.appArt).length} apps have your own picture` : 'Each app shows a plain symbol until you give it a picture', html`<button class="val" ?disabled=${!all.length} @click=${() => (this._sheet = { type: 'appart', apps: chosen.length ? chosen : all.slice(0, 12), art: { ...(t.appArt || {}) } })}>Set up</button>`),
+      this._row('Pictures for apps', Object.keys(t.appArt || {}).length ? `${Object.keys(t.appArt).length} apps have your own picture` : 'Each app shows a plain symbol until you pick a picture for it', html`<button class="val" ?disabled=${!all.length} @click=${() => (this._sheet = { type: 'appart', apps: chosen.length ? chosen : all.slice(0, 12), art: { ...(t.appArt || {}) } })}>Set up</button>`),
       this._row('Warm-up before showtime', this._hass.states[SHOW] ? 'How early the scene starts, so the projector is ready' : 'Showtime needs one more part. Tap Update under System.', this._stepper(t.showLead == null ? 3 : t.showLead, (v) => this._put('theater', 'showLead', v), { step: 1, min: 0, max: 15, unit: ' min', label: 'Warm-up before showtime' }))
     );
   };
