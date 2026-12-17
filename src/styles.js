@@ -401,10 +401,9 @@ export const styles = css`
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-    grid-auto-rows: minmax(88px, 118px);
+    grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--rows, 3), minmax(76px, 1fr));
     gap: 10px;
-    align-content: center;
     overflow-y: auto;
     padding: 14px 0 4px;
   }
@@ -413,25 +412,40 @@ export const styles = css`
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: calc(var(--pic, 44px) * 0.2);
     min-width: 0;
-    min-height: 88px;
+    min-height: 76px;
+    height: 100%;
+    max-height: 300px;
+    align-self: center;
     padding: 8px 10px;
     border-radius: 16px;
     background: rgba(238, 234, 228, 0.1);
     color: var(--ink);
-    font-size: 14.5px;
+    font-size: var(--type, 15px);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
   .apps button img {
-    height: 44px;
-    max-width: 82%;
+    height: var(--pic, 44px);
+    max-height: 62%;
+    max-width: 78%;
     object-fit: contain;
-    border-radius: 8px;
+    border-radius: calc(var(--pic, 44px) * 0.18);
   }
   .apps button svg {
+    width: calc(var(--pic, 44px) * 0.7);
+    height: calc(var(--pic, 44px) * 0.7);
     opacity: 0.85;
+  }
+  @media (max-width: 620px) {
+    .apps {
+      grid-template-columns: repeat(var(--cols-n, 3), minmax(0, 1fr));
+      grid-template-rows: repeat(var(--rows-n, 4), minmax(76px, 1fr));
+    }
+    .apps button img {
+      height: calc(var(--pic, 44px) * 0.8);
+    }
   }
   .apps button[aria-pressed='true'] {
     background: var(--ink);

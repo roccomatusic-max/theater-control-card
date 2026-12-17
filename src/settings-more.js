@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.14', 'App tiles grow to fill the space: the fewer apps you choose, the bigger each one is.'],
   ['1.13', 'Pictures for apps are now picked straight from your device and saved with your settings. No folder or file names needed.'],
   ['1.12', 'Find my pictures accepts many more file names and types, and shows which apps it could not match.'],
   ['1.11', 'App tiles have a symbol for the kind of app, can show your own pictures, and no longer stretch.'],

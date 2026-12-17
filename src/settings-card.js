@@ -10,7 +10,7 @@ import { installMore } from './settings-more.js';
 import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 
-const VERSION = '1.13';
+const VERSION = '1.14';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],

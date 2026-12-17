@@ -21,7 +21,7 @@ const APP_KINDS = [
   [/f1|espn|sport|nba|nfl|mlb|nhl|racing/i, 'flag'], [/movie|film/i, 'film'],
 ];
 const appIcon = (name) => icons[(APP_KINDS.find(([re]) => re.test(name)) || [0, 'playbox'])[1]](30);
-const VERSION = '1.13.0';
+const VERSION = '1.14.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -806,7 +806,14 @@ class TheaterControlCard extends LitElement {
 
     let body;
     if (view === 'apps') {
-      body = html`<div class="apps" role="group" aria-label="Apps">
+      /* Fewer apps get bigger tiles: the grid is sized to the number chosen, and scrolls only when there are many. */
+      const n = apps.length;
+      const cols = n <= 4 ? Math.min(n, 2) : n <= 9 ? 3 : n <= 16 ? 4 : 5;
+      const rows = Math.ceil(n / cols);
+      const narrow = n <= 4 ? Math.min(n, 2) : 3;
+      const pic = n <= 2 ? 120 : n <= 4 ? 96 : n <= 6 ? 76 : n <= 9 ? 60 : n <= 12 ? 48 : 38;
+      const type = n <= 4 ? 20 : n <= 6 ? 17.5 : n <= 12 ? 15 : 13.5;
+      body = html`<div class="apps" role="group" aria-label="Apps" style="--cols:${cols};--cols-n:${narrow};--rows:${rows};--rows-n:${Math.ceil(n / narrow)};--pic:${pic}px;--type:${type}px">
         ${apps.map((a) => html`<button aria-pressed=${live && p.attributes.app_name === a} @click=${() => this._launch(a)}>${(this._appArt || {})[a] ? html`<img alt="" src=${this._appArt[a]} @error=${(e) => (e.target.style.display = 'none')} />` : appIcon(a)}<span>${a}</span></button>`)}
       </div>`;
     } else if (view === 'remote') {
