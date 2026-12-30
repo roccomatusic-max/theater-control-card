@@ -9,8 +9,9 @@ import { partsStatus, installParts, isAdmin, followEntity, hasOldYaml } from './
 import { installMore } from './settings-more.js';
 import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
+import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.15';
+const VERSION = '1.16';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -19,6 +20,7 @@ const NAV = [
   ['basement', 'Basement'],
   ['messages', 'Messages'],
   ['shortcuts', 'Shortcuts'],
+  ['movie', 'Movie mode'],
   ['display', 'Display'],
   ['system', 'System'],
 ];
@@ -28,6 +30,7 @@ const HEAD = {
   scenes: 'What each scene does',
   lighting: 'Lights, looks and colors',
   basement: 'Rooms and what they play',
+  movie: 'A stripped-down screen for playback',
   display: 'How the screens look',
   system: 'Backup, health and locks',
   messages: 'Notes between the house and the theater',
@@ -56,7 +59,7 @@ class TheaterSettingsCard extends TcBase {
     _busy: { state: true },
     _q: { state: true },
   };
-  static styles = [styles, extra, settingsCss];
+  static styles = [styles, extra, settingsCss, movieCss];
   static VERSION = VERSION;
   static getStubConfig() {
     return {};
@@ -715,6 +718,78 @@ class TheaterSettingsCard extends TcBase {
           html`<div class="chipset">${rooms.map((r) => { const on = !B.muteSkip.includes(r.id); return html`<button class="chip2" aria-pressed=${on} @click=${() => this._put('basement', 'muteSkip', on ? [...B.muteSkip, r.id] : B.muteSkip.filter((x) => x !== r.id))}>${r.name}</button>`; })}</div>`
         )
       )}`;
+  }
+
+  /* ---------- Movie mode ---------- */
+  _p_movie() {
+    const d = this.d;
+    const M = movieOf(d.display);
+    const set = (k) => (v) => this._put('display', 'movie', { ...M, [k]: v });
+    const p = this._st(d.entities.player);
+    const a = (p && p.attributes) || {};
+    const live = !!p && ['playing', 'paused', 'buffering'].includes(p.state) && !!a.media_title;
+    const pic = live && a.entity_picture;
+    const dur = live ? Number(a.media_duration) || 0 : 0;
+    const scenes = d.scenes.filter((s) => !s.fixed);
+    const offName = (d.scenes.find((s) => s.fixed) || {}).name || 'All Off';
+    const mode = this._stg.display.clock;
+    return html`<div class="cols">
+      <div class="stack">
+        ${this._card('Movie mode', this._row('Use movie mode', 'Cover art, play/pause and power only. While this is off, the Theater tab never changes.', this._sw(M.on, () => set('on')(!M.on), 'Use movie mode')))}
+        <div class="stack ${M.on ? '' : 'mm-off'}" ?inert=${!M.on}>
+          ${this._card(
+            'When it shows up',
+            this._row('Start movie mode', 'Automatic switches once something is playing', this._seg([['auto', 'Automatically'], ['manual', 'Only when I tap']], M.start, set('start'), 'Start movie mode')),
+            M.start === 'auto' ? this._row('Wait before switching', 'Keeps a quick preview from flipping the screen', this._seg([[0, 'None'], [5, '5 sec'], [15, '15 sec']], M.wait, set('wait'), 'Wait before switching')) : nothing,
+            this._row('While paused', 'What the screen does when you pause', this._seg([['stay', 'Stay'], ['later', 'Back after 2 min'], ['now', 'Back right away']], M.paused, set('paused'), 'While paused')),
+            this._row('When the movie ends', 'Go back to the full dashboard by itself', this._sw(M.endBack, () => set('endBack')(!M.endBack), 'Go back when the movie ends', 'var(--screen)'))
+          )}
+          ${this._card(
+            "What's on screen",
+            this._row('Background', 'Black is darkest for a projector room', this._seg([['black', 'Black'], ['color', 'Soft color'], ['art', 'Blurred art']], M.bg, set('bg'), 'Background')),
+            this._row('Cover art size', '', this._seg([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], M.size, set('size'), 'Cover art size')),
+            this._row('Title and time left', 'Shown above the buttons', this._sw(M.title, () => set('title')(!M.title), 'Title and time left', 'var(--screen)')),
+            this._row('Progress ring', 'A thin ring around play/pause that fills as the movie runs', this._sw(M.progress, () => set('progress')(!M.progress), 'Progress ring', 'var(--screen)')),
+            this._row('Clock', 'Small, in the top left corner', this._sw(M.clock, () => set('clock')(!M.clock), 'Clock', 'var(--screen)'))
+          )}
+          ${this._card(
+            'Buttons',
+            this._row('Fade buttons when idle', 'They come back when you touch the screen', this._seg([[0, 'Never'], [5, '5 sec'], [15, '15 sec']], M.fade, set('fade'), 'Fade buttons when idle')),
+            this._row('Power button', 'Hold avoids shutting down by accident in the dark', this._seg([['tap', 'Tap'], ['hold', 'Hold']], M.power, set('power'), 'Power button')),
+            this._row(
+              'Power runs',
+              'The scene that runs when you press power',
+              html`<select class="field" style="width:auto;min-width:150px" aria-label="Power runs" @change=${(e) => set('powerScene')(e.target.value)}>
+                <option value="off" ?selected=${M.powerScene === 'off' || !scenes.some((s) => s.id === M.powerScene)}>${offName}</option>
+                ${scenes.map((s) => html`<option value=${s.id} ?selected=${M.powerScene === s.id}>${s.name}</option>`)}
+              </select>`
+            )
+          )}
+        </div>
+      </div>
+      <div class="stack">
+        ${this._card(
+          'Preview',
+          html`<div class="mm-prev">
+            ${renderMovie({
+              M,
+              on: false,
+              preview: true,
+              art: pic ? (this._hass.hassUrl ? this._hass.hassUrl(pic) : pic) : SAMPLE_ART,
+              title: live ? a.media_title : 'Movie title',
+              left: live ? '' : '1 hr 12 min left',
+              frac: dur ? (Number(a.media_position) || 0) / dur : 0.62,
+              hasLength: live ? !!dur : true,
+              playing: true,
+              clock: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: mode !== '24' }),
+              powerName: 'Power',
+            })}
+          </div>`,
+          this._row(live ? 'Showing what is playing now' : 'Showing example artwork', 'Changes as you flip the settings. Tap Save to keep them.'),
+          this._row('Opening it yourself', 'On the Theater tab, tap Movie mode at the top of the Now playing panel while something is playing. The grid button in its top right corner brings the full dashboard back.')
+        )}
+      </div>
+    </div>`;
   }
 
   /* ---------- Display ---------- */

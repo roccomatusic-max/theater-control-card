@@ -3,6 +3,7 @@
 Control screens for a home theater in Home Assistant. One card file gives you five tabs:
 
 - **Theater**: now playing, scenes, volume, lights and power.
+  - **Movie mode** (optional): a stripped-down playback screen with only the cover art, play/pause and power. Turn it on under **Settings**, **Movie mode**.
 - **Lighting**: room plan, looks, groups and color for the theater lights.
 - **Basement**: audio rooms, TVs and music.
 - **Settings**: devices, scenes, lights, rooms, messages, shortcuts and health. Nothing is typed into a file.

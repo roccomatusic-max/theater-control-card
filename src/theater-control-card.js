@@ -13,6 +13,7 @@ import { extrasPill, extrasSheet, tileCss } from './tiles.js';
 import { syncWatch } from './watch.js';
 import { SHOW } from './parts.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
+import { movieOf, renderMovie, movieCss } from './movie.js';
 
 /* A plain symbol for the kind of app, drawn here. Your own pictures, set in Settings, take its place. */
 const APP_KINDS = [
@@ -21,7 +22,7 @@ const APP_KINDS = [
   [/f1|espn|sport|nba|nfl|mlb|nhl|racing/i, 'flag'], [/movie|film/i, 'film'],
 ];
 const appIcon = (name) => icons[(APP_KINDS.find(([re]) => re.test(name)) || [0, 'playbox'])[1]](30);
-const VERSION = '1.15.0';
+const VERSION = '1.16.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -135,7 +136,7 @@ class TheaterControlCard extends LitElement {
     _data: { state: true },
   };
 
-  static styles = [styles, noteCss, tileCss];
+  static styles = [styles, noteCss, tileCss, movieCss];
 
   static getStubConfig() {
     return {};
@@ -158,6 +159,9 @@ class TheaterControlCard extends LitElement {
       if (u > 0) this._usual = u;
     } catch (_) {}
     this._art = new ArtLoader(this);
+    this._mmArt = new ArtLoader(this);
+    this._mm = false;
+    this._mmTouch = 0;
     this._wakeUntil = 0;
     this._playSince = 0;
     this._opt = new Map();
@@ -200,6 +204,7 @@ class TheaterControlCard extends LitElement {
     c.clock = D.clock || '12';
     c.dim = !!D.dim;
     c.haptics = D.haptics !== false;
+    c.movie = movieOf(D);
     if (T.maxVolume != null) c.max_volume = T.maxVolume;
     if (T.usualVolume != null) c.usual_volume = T.usualVolume;
     c.usual_saved = T.usualVolume != null;
@@ -333,6 +338,8 @@ class TheaterControlCard extends LitElement {
     clearInterval(this._poll);
     if (this._ro) this._ro.disconnect();
     clearTimeout(this._holdTimer);
+    clearTimeout(this._mmHoldTimer);
+    this._mmArt.stop();
   }
   firstUpdated() {
     this._measure();
@@ -580,13 +587,16 @@ class TheaterControlCard extends LitElement {
       this._holding = false;
       this._hint = 'Turning everything off';
       this._haptic('heavy');
-      if (this._offGen) {
-        this._lastGen = this._offGen.gen.id;
-        this._call('script', 'turn_on', { entity_id: this._offGen.script, variables: this._offGen.vars });
-        this._extras(this._offGen.gen);
-      } else this._call('script', 'turn_on', { entity_id: this._config.all_off });
+      this._allOff();
       this._hintTimer = setTimeout(() => (this._hint = ''), 2200);
     }, (Number(this._config.hold) || 0.9) * 1000);
+  }
+  _allOff() {
+    if (this._offGen) {
+      this._lastGen = this._offGen.gen.id;
+      this._call('script', 'turn_on', { entity_id: this._offGen.script, variables: this._offGen.vars });
+      this._extras(this._offGen.gen);
+    } else if (this._config.all_off) this._call('script', 'turn_on', { entity_id: this._config.all_off });
   }
   _holdEnd() {
     if (!this._holding) return;
@@ -659,6 +669,149 @@ class TheaterControlCard extends LitElement {
     this._wakeUntil = Date.now() + (Number(this._config.dark_wake) || 10) * 1000;
   }
 
+  /* ---------- movie mode ---------- */
+  /* Decides, once a second and on every change, whether the movie-mode screen should be up. */
+  _movieStep() {
+    const M = this._config.movie;
+    if (!M || !M.on) {
+      this._mm = false;
+      return;
+    }
+    const now = Date.now();
+    const p = this._st(this._config.entities.player);
+    const live = !!p && LIVE.includes(p.state) && !!p.attributes.media_title;
+    const paused = live && p.state === 'paused';
+    const playing = live && !paused;
+    if (playing) {
+      if (!this._mmPlay) this._mmPlay = now;
+      this._mmPause = 0;
+    } else {
+      this._mmPlay = 0;
+      if (paused && !this._mmPause) this._mmPause = now;
+      if (!live) this._mmPause = 0;
+    }
+    if (!live) {
+      /* The movie is over: forget that it was closed by hand, and go back if that is the setting. */
+      if (this._mmWasLive) {
+        this._mmDismissed = false;
+        this._mmResume = false;
+        if (M.endBack) this._mm = false;
+      }
+      this._mmWasLive = false;
+      return;
+    }
+    this._mmWasLive = true;
+    if (this._mm) {
+      if (paused && (M.paused === 'now' || (M.paused === 'later' && now - this._mmPause >= 120000))) {
+        this._mm = false;
+        this._mmResume = true;
+      }
+    } else if (playing && (this._mmResume || (M.start === 'auto' && !this._mmDismissed && now - this._mmPlay >= (Number(M.wait) || 0) * 1000))) {
+      this._movieOpen();
+    }
+  }
+  _movieOpen() {
+    this._mm = true;
+    this._mmDismissed = false;
+    this._mmResume = false;
+    this._mmTouch = Date.now();
+    this._view = 'playing';
+    this.requestUpdate();
+  }
+  _movieClose() {
+    this._haptic();
+    this._mm = false;
+    this._mmDismissed = true;
+    this._mmResume = false;
+    this._mmHolding = false;
+    clearTimeout(this._mmHoldTimer);
+    this.requestUpdate();
+  }
+  _moviePower() {
+    const M = this._config.movie;
+    const s = M.powerScene && M.powerScene !== 'off' ? this._config.scenes.find((x) => x.gen && x.gen.id === M.powerScene) : null;
+    this._haptic('heavy');
+    if (s) this._runScene(s);
+    else this._allOff();
+    this._movieClose();
+  }
+  _movieHint(text) {
+    this._mmHint = text;
+    clearTimeout(this._mmHintTimer);
+    this._mmHintTimer = setTimeout(() => {
+      this._mmHint = '';
+      this.requestUpdate();
+    }, 2200);
+    this.requestUpdate();
+  }
+  _renderMovie() {
+    const c = this._config;
+    const M = c.movie;
+    if (!M || !M.on) return nothing;
+    const p = this._st(c.entities.player);
+    const a = (p && p.attributes) || {};
+    const live = !!p && LIVE.includes(p.state) && !!a.media_title;
+    const playing = live && p.state !== 'paused';
+    const on = this._mm && !this._preview;
+    const pic = live && a.entity_picture;
+    const art = this._mmArt.get(pic ? (this._hass.hassUrl ? this._hass.hassUrl(pic) : pic) : '');
+    const dur = live ? Number(a.media_duration) || 0 : 0;
+    const pos = dur ? this._position(p) : 0;
+    const now = Date.now();
+    const off = M.powerScene && M.powerScene !== 'off' ? c.scenes.find((x) => x.gen && x.gen.id === M.powerScene) : null;
+    const powerName = off ? `Run ${off.name}` : 'Turn everything off';
+    const holdEnd = () => {
+      if (!this._mmHolding) return;
+      clearTimeout(this._mmHoldTimer);
+      this._mmHolding = false;
+      this._movieHint(`Hold to ${off ? `run ${off.name}` : 'turn everything off'}`);
+    };
+    const holdStart = (e) => {
+      if (e && e.button !== undefined && e.button !== 0) return;
+      this._mmHolding = true;
+      this._movieHint('Keep holding');
+      clearTimeout(this._mmHoldTimer);
+      this._mmHoldTimer = setTimeout(() => {
+        this._mmHolding = false;
+        this._moviePower();
+      }, (Number(c.hold) || 0.9) * 1000);
+      this.requestUpdate();
+    };
+    return renderMovie({
+      M,
+      on,
+      art,
+      title: live ? a.media_title : '',
+      left: dur ? remaining(dur - pos) : '',
+      frac: dur ? pos / dur : 0,
+      hasLength: !!dur,
+      playing,
+      clock: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: c.clock !== '24' }),
+      faded: on && Number(M.fade) > 0 && playing && !this._mmHolding && now - this._mmTouch > Number(M.fade) * 1000,
+      holding: !!this._mmHolding,
+      hint: this._mmHint || '',
+      powerName,
+      handlers: {
+        touch: (e) => {
+          e.stopPropagation();
+          this._mmTouch = Date.now();
+          this.requestUpdate();
+        },
+        exit: () => this._movieClose(),
+        toggle: () => this._player('media_play_pause'),
+        power: () => this._moviePower(),
+        holdStart,
+        holdEnd,
+        holdKey: (e) => {
+          if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+            e.preventDefault();
+            holdStart({});
+          }
+        },
+      },
+    });
+  }
+
   /* ---------- player ---------- */
   _player(cmd) {
     this._haptic();
@@ -678,6 +831,7 @@ class TheaterControlCard extends LitElement {
     if (!this._hass) return nothing;
     const c = this._config;
     const e = c.entities;
+    this._movieStep();
     const levels = c.lights.filter((l) => l.ids.some((id) => this._st(id))).map((l) => this._lightPct(l) / 100);
     const house = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;
     const missing = this._needSetup ? [] : this._watched.filter((id) => !this._hass.states[id]);
@@ -689,7 +843,7 @@ class TheaterControlCard extends LitElement {
           <div class="rule"></div>
           ${this._renderLights()}
         </div>
-        ${this._renderEquip()} ${this._renderDark()} ${extrasSheet(this, 'theater')} ${this._renderShow()} ${this._notes.render()}
+        ${this._renderEquip()} ${this._renderDark()} ${this._renderMovie()} ${extrasSheet(this, 'theater')} ${this._renderShow()} ${this._notes.render()}
       </div>
     `;
   }
@@ -705,6 +859,7 @@ class TheaterControlCard extends LitElement {
       this._playSince > 0 &&
       now - this._playSince >= (Number(c.dark_room_delay) || 60) * 1000 &&
       now > this._wakeUntil &&
+      !this._mm &&
       !this._preview;
     let title = '';
     let left = '';
@@ -920,11 +1075,12 @@ class TheaterControlCard extends LitElement {
           ${(this._players || []).length > 1
             ? html`<div class="seg" role="group" aria-label="Player">${this._players.map((x) => html`<button aria-pressed=${x.id === this._playerId} @click=${() => this._pickPlayer(x)}>${x.name}</button>`)}</div>`
             : html`<span class="app">${live ? p.attributes.app_name || 'Apple TV' : ''}</span>`}
-          ${hasRemote || apps.length
+          ${hasRemote || apps.length || (c.movie.on && live)
             ? html`<div class="seg" role="group" aria-label="Stage view">
                 <button aria-pressed=${view === 'playing'} @click=${() => (this._view = 'playing')}>Now playing</button>
                 ${hasRemote ? html`<button aria-pressed=${view === 'remote'} @click=${() => (this._view = 'remote')}>Remote</button>` : nothing}
                 ${apps.length ? html`<button aria-pressed=${view === 'apps'} @click=${() => (this._view = 'apps')}>Apps</button>` : nothing}
+                ${c.movie.on && live ? html`<button aria-pressed="false" @click=${() => { this._haptic(); this._movieOpen(); }}>Movie mode</button>` : nothing}
               </div>`
             : nothing}
         </div>

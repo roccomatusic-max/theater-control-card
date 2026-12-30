@@ -2,7 +2,7 @@
 const col = (p) => [1, 2, 3, 4].map((n) => `light.theater_ceiling_${p}${n}`);
 
 export const SET_DEFAULTS = {
-  display: { title: 'Theater', dark: true, darkDelay: 60, darkWake: 10, clock: '12', dim: false, plan: 'rings', haptics: true },
+  display: { title: 'Theater', dark: true, darkDelay: 60, darkWake: 10, clock: '12', dim: false, plan: 'rings', haptics: true, movie: {} },
   theater: { apps: [], appArt: {}, showLead: 3,
     maxVolume: 80,
     usualVolume: 45,

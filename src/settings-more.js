@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.16', 'Movie mode: a stripped-down screen for playback with only the cover art, play/pause and power. It is off until you turn it on under Settings, Movie mode, where you choose when it shows up, how it looks and what the power button does.'],
   ['1.15', 'Source buttons pick their input from the receiver itself, flag any that do not match, and opening an app switches the receiver to that player.'],
   ['1.14', 'App tiles grow to fill the space: the fewer apps you choose, the bigger each one is.'],
   ['1.13', 'Pictures for apps are now picked straight from your device and saved with your settings. No folder or file names needed.'],
@@ -24,7 +25,7 @@ export const CHANGELOG = [
 const LABELS = {
   'theater.apps': 'Apps on the Theater tab', 'theater.appArt': 'Pictures for apps', 'theater.showLead': 'Warm-up before showtime',
   'theater.maxVolume': 'Maximum volume', 'theater.usualVolume': 'Usual volume', 'theater.step': 'Volume step', 'theater.hold': 'Power button hold time', 'theater.art': 'Show artwork', 'theater.ends': 'Show the end time', 'theater.badge': 'Sound format badge', 'theater.sources': 'Source buttons',
-  'display.title': 'Home screen title', 'display.dark': 'Dark-room mode', 'display.darkDelay': 'Dark-room start', 'display.darkWake': 'Dark-room controls time', 'display.clock': 'Clock', 'display.dim': 'Dim after sunset', 'display.plan': 'Room plan style', 'display.haptics': 'Vibrate on tap',
+  'display.title': 'Home screen title', 'display.dark': 'Dark-room mode', 'display.darkDelay': 'Dark-room start', 'display.darkWake': 'Dark-room controls time', 'display.clock': 'Clock', 'display.dim': 'Dim after sunset', 'display.plan': 'Room plan style', 'display.haptics': 'Vibrate on tap', 'display.movie': 'Movie mode',
   'entities.projector': 'Projector', 'entities.receiver': 'Receiver', 'entities.player': 'Apple TV', 'entities.remote': 'Apple TV remote', 'entities.music': 'Music player',
   'lighting.columns': 'Ceiling lights', 'lighting.wall': 'Wall sconces', 'lighting.entry': 'Entry sconces', 'lighting.custom': 'Light groups', 'lighting.screenSide': 'Screen side off', 'lighting.matchStrength': 'Match the movie strength', 'lighting.follow': 'Follow the movie levels', 'lighting.colors': 'Preset colors',
   'basement.rooms': 'Rooms', 'basement.muteSkip': 'Mute all rooms', 'lock.settings': 'Guest lock',
@@ -33,7 +34,7 @@ const LABELS = {
   'devices.mainName': 'Main player name', 'devices.mainSource': 'Main player input', 'devices.players': 'Players', 'devices.extra': 'Added devices', 'devices.tabs': 'Your tabs',
   'health.alert': 'Alert my phone', 'health.wait': 'Wait before alerting',
 };
-const SEC_NAME = { devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Messages', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health' };
+const SEC_NAME = { movie: 'Movie mode', devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Messages', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health' };
 const SEC_PAGE = { entities: 'devices', lock: 'system' };
 /* Things search can find that are not named after something you made yourself. */
 const INDEX = [
@@ -46,6 +47,7 @@ const INDEX = [
   ['Rooms', 'Audio zones, TVs and volume limits', 'basement'], ['Rooms included', 'Mute all', 'basement'],
   ['Quick messages to the theater', 'Notes from upstairs', 'messages'], ['Hold notes during a movie', 'Do not disturb', 'messages'], ['Goes to', 'Phones that get notifications', 'messages'], ['Doorbell', '', 'messages'], ['History', 'Notes sent and received', 'messages'], ['Voice', 'Speaking messages out loud', 'messages'],
   ['Siri', 'Voice shortcuts', 'shortcuts'], ['Lock-screen buttons', 'Widgets on your phone', 'shortcuts'], ['Controls in a notification', '', 'shortcuts'], ['Live Activity on the lock screen', 'Dynamic Island, now playing on your iPhone', 'shortcuts'], ['Ask before I leave it on', 'Leaving home', 'shortcuts'], ['Tap tags', 'NFC stickers', 'shortcuts'], ['Wall button', '', 'shortcuts'],
+  ['Movie mode', 'Cover art, play/pause and power only', 'movie'], ['Movie mode background', 'Black, soft color, blurred art', 'movie'], ['Movie mode power button', 'Tap or hold, and which scene it runs', 'movie'],
   ['Fade to dim red during a movie', 'Dark-room mode', 'display'], ['Title on the home screen', 'Name', 'display'], ['Clock', '12 or 24 hour', 'display'], ['Dim the screens after sunset', '', 'display'], ['Room plan style', 'Rings or dots', 'display'], ['Vibrate on tap', '', 'display'],
   ['Save all settings', 'Backup', 'system'], ['Restore', 'Bring a backup back', 'system'], ['Hold to open Settings', 'Guest lock', 'system'], ['Home Assistant parts', 'Set up, update, repair', 'system'], ['Reset', '', 'system'],
   ['Copy a support snapshot', 'Text to paste when something breaks', 'health'], ['Alert my phone', 'If a part stops answering', 'health'],
