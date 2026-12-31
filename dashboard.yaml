@@ -26,9 +26,3 @@ views:
     type: panel
     cards:
       - type: custom:theater-settings-card
-  - title: Message
-    path: message
-    icon: mdi:message-text
-    type: panel
-    cards:
-      - type: custom:theater-message-card

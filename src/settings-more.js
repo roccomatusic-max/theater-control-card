@@ -1,9 +1,10 @@
 import { html, nothing } from 'lit';
-import { ACTS, phones, phoneName, notesHere, setNotesHere } from './notes.js';
+import { phones, phoneName, notesHere, setNotesHere } from './notes.js';
 import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.js';
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.19', 'Messaging is gone: the Message tab, notes on the theater screens and Message the house. The phone list and the doorbell note stay, under Settings, Phones.'],
   ['1.18', 'Match the movie gives the screen glow the two main colors of the artwork, left and right, and a Colors button lets you set your own pair for any movie.'],
   ['1.17', 'Screen glow: light strips behind the screen get their own group, effects, a color target, a place in every scene, and follow the movie by going dark on play and returning on pause.'],
   ['1.16', 'Movie mode: a stripped-down screen for playback with only the cover art, play/pause and power. It is off until you turn it on under Settings, Movie mode, where you choose when it shows up, how it looks and what the power button does.'],
@@ -36,7 +37,7 @@ const LABELS = {
   'devices.mainName': 'Main player name', 'devices.mainSource': 'Main player input', 'devices.players': 'Players', 'devices.extra': 'Added devices', 'devices.tabs': 'Your tabs',
   'health.alert': 'Alert my phone', 'health.wait': 'Wait before alerting',
 };
-const SEC_NAME = { movie: 'Movie mode', devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Messages', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health' };
+const SEC_NAME = { movie: 'Movie mode', devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Phones', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health' };
 const SEC_PAGE = { entities: 'devices', lock: 'system' };
 /* Things search can find that are not named after something you made yourself. */
 const INDEX = [
@@ -47,7 +48,7 @@ const INDEX = [
   ['Scenes', 'Movie Night, Gaming, Intermission, All Off', 'scenes'],
   ['Ceiling', 'Ceiling lights and their layout', 'lighting'], ['Screen glow', 'Light strips behind the screen, effects, bias light', 'lighting'], ['Follow the movie', 'Light levels when playing and paused', 'lighting'], ['Match the movie', 'Color strength from the artwork', 'lighting'], ['Preset colors', '', 'lighting'], ['Saved looks', '', 'lighting'], ['Screen side off', 'Lights nearest the screen', 'lighting'],
   ['Rooms', 'Audio zones, TVs and volume limits', 'basement'], ['Rooms included', 'Mute all', 'basement'],
-  ['Quick messages to the theater', 'Notes from upstairs', 'messages'], ['Hold notes during a movie', 'Do not disturb', 'messages'], ['Goes to', 'Phones that get notifications', 'messages'], ['Doorbell', '', 'messages'], ['History', 'Notes sent and received', 'messages'], ['Voice', 'Speaking messages out loud', 'messages'],
+  ['Notifications go to', 'Phones that get notifications', 'messages'], ['Doorbell', '', 'messages'],
   ['Siri', 'Voice shortcuts', 'shortcuts'], ['Lock-screen buttons', 'Widgets on your phone', 'shortcuts'], ['Controls in a notification', '', 'shortcuts'], ['Live Activity on the lock screen', 'Dynamic Island, now playing on your iPhone', 'shortcuts'], ['Ask before I leave it on', 'Leaving home', 'shortcuts'], ['Tap tags', 'NFC stickers', 'shortcuts'], ['Wall button', '', 'shortcuts'],
   ['Movie mode', 'Cover art, play/pause and power only', 'movie'], ['Movie mode background', 'Black, soft color, blurred art', 'movie'], ['Movie mode power button', 'Tap or hold, and which scene it runs', 'movie'],
   ['Fade to dim red during a movie', 'Dark-room mode', 'display'], ['Title on the home screen', 'Name', 'display'], ['Clock', '12 or 24 hour', 'display'], ['Dim the screens after sunset', '', 'display'], ['Room plan style', 'Rings or dots', 'display'], ['Vibrate on tap', '', 'display'],
@@ -168,7 +169,6 @@ export function installMore(C) {
       ...d.lighting.custom.map((g) => [g.name, 'Light group', 'lighting']),
       ...(Array.isArray(this._data.looks) ? this._data.looks.map((l) => [l.name, 'Saved look', 'lighting']) : []),
       ...d.lighting.colors.map((c) => [c.name, 'Preset color', 'lighting']),
-      ...d.messages.toTheater.map((m) => [m.text, 'Quick message', 'messages']),
       ...d.devices.extra.map((x) => [x.name, 'Added device', 'devices']),
       ...d.devices.players.map((x) => [x.name, 'Player', 'devices']),
       ...d.devices.tabs.map((x) => [x.name, 'Your tab', 'devices']),
@@ -258,12 +258,6 @@ export function installMore(C) {
       const [title, steps] = HOWTO[sh.id];
       return wrap(title, html`<p class="sheet-title">${title}</p><div class="scroll"><ol class="steps">${steps.map((s) => html`<li>${s}</li>`)}</ol></div>
         <div class="btnrow"><button class="key go" @click=${close}>Done</button></div>`);
-    }
-    if (sh.type === 'log') {
-      const log = this._data.noteLog || [];
-      return wrap('History', html`<p class="sheet-title">Notes, newest first</p>
-        <div class="scroll">${log.length ? log.map((e) => html`<div class="setrow"><span>${e.t}<br /><small class="sub">${e.dir === 'out' ? `Sent to ${e.f}` : `From ${e.f || 'the house'}`}, ${when(e.n * 1000)}</small></span></div>`) : html`<p class="sub">No notes yet.</p>`}</div>
-        <div class="btnrow">${log.length ? html`<button class="key" @click=${() => this._saveData({ noteLog: [] })}>Clear</button>` : nothing}<button class="key go" @click=${close}>Done</button></div>`);
     }
     if (sh.type === 'watch') {
       const log = this._data.watchLog || [];
@@ -378,70 +372,28 @@ export function installMore(C) {
     return this._card('Watch log', this._row(month.length ? `${month.length} showings in the last 30 days` : 'Nothing in the last 30 days', month.length ? `${hours(month.reduce((n, e) => n + e.d, 0))} watched` : 'What played and for how long, from Home Assistant history', html`<button class="val" @click=${open}>Open</button>`));
   };
 
-  /* ---------- Messages ---------- */
+  /* ---------- Phones and the doorbell ---------- */
   P._p_messages = function () {
     const M = this.d.messages;
     const set = (k) => (v) => this._put('messages', k, v);
-    const H = this._hass;
-    const all = phones(H);
-    const canSpeak = !!M.tts && !!M.theaterSpeaker;
-    const chips = (a) => html`<div class="chipset">${a.map((t) => html`<span class="chip2" style="pointer-events:none">${t}</span>`)}</div>`;
-    const actName = (a) => ACTS.find(([k]) => k === a)[1];
-    const cycle = (i) => {
-      const order = ACTS.map(([k]) => k).filter((k) => k !== 'speak' || canSpeak);
-      const next = order[(order.indexOf(M.toTheater[i].act) + 1) % order.length];
-      set('toTheater')(M.toTheater.map((m, j) => (j === i ? { ...m, act: next } : m)));
-    };
-    const entName = (id) => (id ? this._name(id) : 'Choose');
+    const all = phones(this._hass);
     return html`<div class="cols">
       <div class="stack">
         ${this._card(
-          'Quick messages to the theater',
-          ...M.toTheater.map((m, i) =>
-            this._row(
-              m.text,
-              m.act === 'speak' && !canSpeak ? 'Needs a voice and a theater speaker' : '',
-              html`<button class="val" aria-label=${`What ${m.text} does`} @click=${() => cycle(i)}>${actName(m.act)}</button>
-                <button class="val" @click=${() => this._askText('Message', m.text, (v) => set('toTheater')(M.toTheater.map((x, j) => (j === i ? { ...x, text: v } : x))))}>Rename</button>
-                <button class="val red" @click=${() => { set('toTheater')(M.toTheater.filter((_, j) => j !== i)); set('allow')(M.allow.filter((t) => t !== m.text)); }}>Remove</button>`
-            )
+          'Phones',
+          this._row(
+            'Notifications go to',
+            all.length ? (M.phones.length ? M.phones.map(phoneName).join(', ') : 'No phones chosen') : 'No phones with the Home Assistant app were found',
+            html`<button class="val ${M.phones.length ? '' : 'go'}" ?disabled=${!all.length} @click=${() => this._opts({ title: 'Phones to notify', multi: true, options: all.map((p) => [p, phoneName(p)]), selected: M.phones, done: set('phones') })}>Choose</button>`
           ),
-          this._row('Add a message', 'Tap the first button on a message to change what it does: show a note, pause the movie and raise the lights, or say it out loud', html`<button class="val go" ?disabled=${M.toTheater.length >= 8} @click=${() => this._askText('New message', '', (v) => set('toTheater')([...M.toTheater, { text: v, act: 'note' }]), 'Such as: Phone call for you')}>Add</button>`)
-        )}
-        ${this._card(
-          'On the theater screens',
-          this._row('Replies', '', html`${chips(M.replies)}<button class="val" @click=${() => this._list('Reply buttons', M.replies, (v) => v.length && set('replies')(v), 'Up to four short answers.', 4)}>Edit</button>`),
-          this._row('Show notes on this screen', 'Turn off on a phone that should not get the pop-up', this._sw(notesHere(), () => { setNotesHere(!notesHere()); this.requestUpdate(); }, 'Show notes on this screen', 'var(--screen)'))
-        )}
-        ${this._card(
-          'Do not disturb',
-          this._row('Hold notes during a movie', 'They appear when it ends or you pause', this._sw(M.dnd, () => set('dnd')(!M.dnd), 'Hold notes during a movie')),
-          this._row('Always let through', 'Tap a message to change it', html`<div class="chipset">${M.toTheater.map((m) => { const on = M.allow.includes(m.text) || m.act === 'pause'; return html`<button class="chip2" aria-pressed=${on} ?disabled=${m.act === 'pause'} @click=${() => set('allow')(on ? M.allow.filter((t) => t !== m.text) : [...M.allow, m.text])}>${m.text}</button>`; })}</div>`)
+          this._row('Used by', 'Controls in a notification, the Live Activity, the left-home reminder and health alerts. Each is switched on under Shortcuts or System.', nothing)
         )}
       </div>
       <div class="stack">
         ${this._card(
-          'From the theater to the house',
-          this._row('Quick messages', M.house.join(', '), html`<button class="val" @click=${() => this._list('Messages to the house', M.house, set('house'), 'Shown as buttons under Message the house on the Basement tab.', 6)}>Edit</button>`),
-          this._row('Answers on the phone', M.houseReplies.join(', '), html`<button class="val" @click=${() => this._list('Answers on the phone', M.houseReplies, set('houseReplies'), 'Buttons on the notification. Phones show up to three.', 3)}>Edit</button>`),
-          this._row(
-            'Goes to',
-            all.length ? (M.phones.length ? M.phones.map(phoneName).join(', ') : 'No phones chosen') : 'No phones with the Home Assistant app were found',
-            html`<button class="val ${M.phones.length ? '' : 'go'}" ?disabled=${!all.length} @click=${() => this._opts({ title: 'Phones to notify', multi: true, options: all.map((p) => [p, phoneName(p)]), selected: M.phones, done: set('phones'), hint: 'Every phone with the Home Assistant app signed in to this house.' })}>Choose</button>`
-          ),
-          this._row('Send theater answers as a notification', 'So the answer arrives even if the page is closed', this._sw(M.notifyAnswers, () => set('notifyAnswers')(!M.notifyAnswers), 'Send answers as a notification', 'var(--screen)'))
-        )}
-        ${this._card(
-          'Speaking out loud',
-          this._row('Voice', M.tts ? '' : 'A text-to-speech voice from Home Assistant', html`<button class="val ${M.tts ? '' : 'q'}" @click=${() => this._pick({ title: 'Choose a voice', crumb: 'Messages', domains: ['tts'], multi: false, selected: M.tts ? [M.tts] : [], done: (ids) => ids[0] && set('tts')(ids[0]) })}>${entName(M.tts)}</button>`),
-          this._row('House speakers', M.houseSpeakers.length ? M.houseSpeakers.map((id) => this._name(id)).join(', ') : 'Where messages to the house are said', html`<button class="val" @click=${() => this._pick({ title: 'Choose house speakers', crumb: 'Messages', domains: ['media_player'], multi: true, noun: 'speaker', selected: M.houseSpeakers, done: set('houseSpeakers') })}>Choose</button>`),
-          this._row('Theater speaker', 'Where "Speak it" messages are said', html`<button class="val ${M.theaterSpeaker ? '' : 'q'}" @click=${() => this._pick({ title: 'Choose the theater speaker', crumb: 'Messages', domains: ['media_player'], multi: false, selected: M.theaterSpeaker ? [M.theaterSpeaker] : [], done: (ids) => ids[0] && set('theaterSpeaker')(ids[0]) })}>${entName(M.theaterSpeaker)}</button>`),
-          this._row('Say house messages out loud', 'Starts switched on in Message the house', this._sw(M.sayHouse, () => set('sayHouse')(!M.sayHouse), 'Say house messages out loud', 'var(--screen)'))
-        )}
-        ${this._card(
-          'Other notes',
-          this._row('Doorbell', M.doorbell ? `${this._name(M.doorbell)}. A note appears when it rings.` : 'A note when someone rings', html`${M.doorbell ? html`<button class="val red" @click=${() => set('doorbell')('')}>Clear</button>` : nothing}<button class="val ${M.doorbell ? '' : 'q'}" @click=${() => this._pick({ title: 'Choose the doorbell', crumb: 'Messages', domains: ['event', 'binary_sensor'], multi: false, selected: M.doorbell ? [M.doorbell] : [], done: (ids) => ids[0] && set('doorbell')(ids[0]) })}>${M.doorbell ? 'Change' : 'Choose a doorbell'}</button>`),
-          this._row('History', `${(this._data.noteLog || []).length} notes, sent and received`, html`<button class="val" @click=${() => (this._sheet = { type: 'log' })}>Open</button>`)
+          'Doorbell',
+          this._row('Doorbell', M.doorbell ? `${this._name(M.doorbell)}. A note appears on the theater screens when it rings.` : 'A note on the theater screens when someone rings', html`${M.doorbell ? html`<button class="val red" @click=${() => set('doorbell')('')}>Remove</button>` : nothing}<button class="val ${M.doorbell ? '' : 'q'}" @click=${() => this._pick({ title: 'Choose the doorbell', crumb: 'Phones', domains: ['event', 'binary_sensor'], multi: false, selected: M.doorbell ? [M.doorbell] : [], done: (ids) => ids[0] && set('doorbell')(ids[0]) })}>${M.doorbell ? 'Change' : 'Choose'}</button>`),
+          this._row('Show the note on this screen', 'Turn off on a phone that should not get the pop-up', this._sw(notesHere(), () => { setNotesHere(!notesHere()); this.requestUpdate(); }, 'Show the doorbell note on this screen'))
         )}
       </div>
     </div>`;
@@ -484,8 +436,8 @@ export function installMore(C) {
         ${this._card(
           'Phone',
           this._row('Lock-screen buttons', 'Pause, volume and lights up', how('widget')),
-          this._row('Controls in a notification', M.phones.length ? 'Appears on the chosen phones while a movie plays' : 'Choose phones in Messages first', this._sw(S.nowPlaying && M.phones.length > 0, () => set('nowPlaying')(!S.nowPlaying), 'Controls in a notification')),
-          this._row('Live Activity on the lock screen', M.phones.length ? 'The title and time left while a movie plays. iPhone only.' : 'Choose phones in Messages first', html`${how('live')}${this._sw(S.live && M.phones.length > 0, () => { const base = location.pathname.split('/')[1]; this._put('shortcuts', 'live', !S.live); if (base) this._put('shortcuts', 'liveUrl', `/${base}/theater`); }, 'Live Activity on the lock screen')}`),
+          this._row('Controls in a notification', M.phones.length ? 'Appears on the chosen phones while a movie plays' : 'Choose phones under Phones first', this._sw(S.nowPlaying && M.phones.length > 0, () => set('nowPlaying')(!S.nowPlaying), 'Controls in a notification')),
+          this._row('Live Activity on the lock screen', M.phones.length ? 'The title and time left while a movie plays. iPhone only.' : 'Choose phones under Phones first', html`${how('live')}${this._sw(S.live && M.phones.length > 0, () => { const base = location.pathname.split('/')[1]; this._put('shortcuts', 'live', !S.live); if (base) this._put('shortcuts', 'liveUrl', `/${base}/theater`); }, 'Live Activity on the lock screen')}`),
           this._row('Ask before I leave it on', 'If someone leaves home and the projector is on', this._sw(S.leave, () => set('leave')(!S.leave), 'Ask before I leave it on')),
           this._row('People to ask', people.length ? people.join(', ') : 'Nobody chosen', html`<button class="val" @click=${() => this._pick({ title: 'Who should be asked?', crumb: 'Shortcuts', domains: ['person'], multi: true, noun: 'person', selected: S.people, done: set('people') })}>Choose</button>`)
         )}
@@ -604,7 +556,7 @@ export function installMore(C) {
         ${this._card(
           'When something breaks',
           this._row('Copy a support snapshot', 'Setup, versions and every status, as text to paste', html`<button class="val go" @click=${() => (this._sheet = { type: 'copy', title: 'Support snapshot', hint: 'Copy this and paste it into a chat when you ask for help. It holds device names and states, no passwords.', text: this._snapshot() })}>Copy</button>`),
-          this._row('Alert my phone', M.phones.length ? 'If the projector, receiver, Apple TV, music or a room stops answering' : 'Choose phones in Messages first', this._sw(Hl.alert && M.phones.length > 0, () => set('alert')(!Hl.alert), 'Alert my phone')),
+          this._row('Alert my phone', M.phones.length ? 'If the projector, receiver, Apple TV, music or a room stops answering' : 'Choose phones under Phones first', this._sw(Hl.alert && M.phones.length > 0, () => set('alert')(!Hl.alert), 'Alert my phone')),
           this._row('Wait before alerting', '', this._stepper(Hl.wait, set('wait'), { step: 1, min: 1, max: 30, unit: ' min', label: 'Wait before alerting' }))
         )}
         ${this._card(

@@ -11,14 +11,14 @@ import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.18';
+const VERSION = '1.19';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
   ['scenes', 'Scenes'],
   ['lighting', 'Lighting'],
   ['basement', 'Basement'],
-  ['messages', 'Messages'],
+  ['messages', 'Phones'],
   ['shortcuts', 'Shortcuts'],
   ['movie', 'Movie mode'],
   ['display', 'Display'],
@@ -33,7 +33,7 @@ const HEAD = {
   movie: 'A stripped-down screen for playback',
   display: 'How the screens look',
   system: 'Backup, health and locks',
-  messages: 'Notes between the house and the theater',
+  messages: 'Phones that get notifications, and the doorbell',
   shortcuts: 'Ways to run the theater without this screen',
   health: 'Is everything answering?',
   search: 'Find a setting',

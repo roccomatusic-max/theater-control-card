@@ -7,8 +7,7 @@ Control screens for a home theater in Home Assistant. One card file gives you fi
   - **Movie mode** (optional): a stripped-down playback screen with only the cover art, play/pause and power. Turn it on under **Settings**, **Movie mode**.
 - **Lighting**: room plan, looks, groups and color for the theater lights.
 - **Basement**: audio rooms, TVs and music.
-- **Settings**: devices, scenes, lights, rooms, messages, shortcuts and health. Nothing is typed into a file.
-- **Message**: a phone-sized page anyone in the house can open to send the theater a note.
+- **Settings**: devices, scenes, lights, rooms, phones, shortcuts and health. Nothing is typed into a file.
 
 ## Install with HACS
 
@@ -44,8 +43,7 @@ Your devices, scenes, rooms and looks are stored in Home Assistant, so updates n
 | Theater scene | Settings, Devices and services, Helpers | Remembers which scene is on |
 | Theater: Movie Night, and one per scene | Scripts | Lets Siri, widgets, the Apple Watch and tags run a scene |
 | Theater: Play or pause, Volume up, Volume down, Lights up | Scripts | Buttons for widgets and notifications |
-| Theater Control: messages, shortcuts and alerts | Automations | Notes, phone buttons, tap tags, the wall button and alerts |
-| Theater message, Theater reply, Theater messages | Helpers | Carry notes between the house and the theater |
+| Theater Control: shortcuts and alerts | Automations | Phone buttons, tap tags, the wall button and alerts |
 
 These are managed by the card. Changes made to them by hand are replaced at the next update.
 
@@ -57,11 +55,11 @@ A tab of your own is a real dashboard tab using `custom:theater-more-card`. An a
 
 **Add a player** adds a Blu-ray player, console or second streamer. With more than one, the Theater tab shows a player switch that also changes the receiver input.
 
-## Messages
+## Phones and the doorbell
 
-Anyone signed in to Home Assistant can open the **Message** tab and send the theater a note. It appears on whichever theater tab is open, with reply buttons. A message can also pause the movie and raise the lights, or be said out loud.
+Under **Settings**, **Phones**, choose which phones get notifications (playback controls, the Live Activity, reminders and alerts) and, if you like, a doorbell that puts a note on the theater screens when it rings. Phones need the Home Assistant app.
 
-From the **Basement** tab, **Message the house** sends a notification to the phones chosen under Settings, Messages, Goes to. Phones need the Home Assistant app.
+Messaging between phones and the theater was removed in 1.19. An older dashboard's Message tab now shows a button that removes it.
 
 ## Shortcuts
 
@@ -85,7 +83,7 @@ Open `preview/index.html` in a browser to try changes against demo devices.
 | `src/lighting-card.js` | Lighting tab |
 | `src/basement-card.js` | Basement tab |
 | `src/settings-card.js`, `src/settings-more.js` | Settings tab |
-| `src/message-card.js` | Message tab |
+| `src/message-card.js` | Leftover page for the removed Message tab |
 | `src/more-card.js`, `src/tiles.js`, `src/devices.js` | Your own tabs and the tiles for added devices |
 | `src/settings-devices.js` | Players, added devices and tabs in Settings |
 | `src/notes.js` | Notes between the house and the theater |

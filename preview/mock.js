@@ -133,6 +133,8 @@
       S[id] = (CFG.__helpers && CFG.__helpers[id] && JSON.parse(JSON.stringify(CFG.__helpers[id]))) || { state: '', attributes: { friendly_name: m.name } };
       saveCfg(); setTimeout(push, 60); return Promise.resolve({ id: slug });
     }
+    if (/^input_(text|select)\/list$/.test(m.type)) { const dom = m.type.split('/')[0]; return Promise.resolve(Object.keys(CFG.__helpers || {}).filter((id) => id.startsWith(dom + '.')).map((id) => ({ id: id.split('.')[1], name: CFG.__helpers[id].attributes.friendly_name }))); }
+    if (/^input_(text|select)\/delete$/.test(m.type)) { const dom = m.type.split('/')[0]; const id = dom + '.' + m[dom + '_id']; delete (CFG.__helpers || {})[id]; delete S[id]; saveCfg(); setTimeout(push, 60); return Promise.resolve(null); }
     if (m.type === 'lovelace/config') return Promise.resolve(JSON.parse(JSON.stringify(CFG.__love || { views: [{ title: 'Theater', cards: [{ type: 'custom:theater-control-card' }] }, { title: 'Settings', cards: [{ type: 'custom:theater-settings-card' }] }] })));
     if (m.type === 'lovelace/config/save') { CFG.__love = m.config; saveCfg(); window.dispatchEvent(new CustomEvent('mock-love', { detail: m.config })); return Promise.resolve(null); }
     if (m.type === 'tag/list') return Promise.resolve([{ id: 'a1b2c3', name: 'Theater door' }, { id: 'd4e5f6', name: 'Snack bar' }]);

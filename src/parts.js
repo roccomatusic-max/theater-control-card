@@ -4,9 +4,9 @@
  */
 import { sceneVars, allPlayers } from './settings-model.js';
 import { sceneCalls, callFor } from './devices.js';
-import { MSG, REPLY, SHARED, sharedOptions } from './notes.js';
+import { MSG, REPLY, SHARED } from './notes.js';
 
-export const PARTS_VERSION = 2;
+export const PARTS_VERSION = 3;
 export const SCRIPT_ID = 'theater_control_scene';
 export const AUTO_ID = 'theater_control_follow';
 export const SCENE_TEXT = 'input_text.theater_scene';
@@ -89,7 +89,7 @@ export function buildAutomation(st) {
   };
 }
 
-/* ---------- shortcuts, messages and alerts ---------- */
+/* ---------- shortcuts and alerts ---------- */
 export const EXTRA_ID = 'theater_control_extras';
 /* Showtime is one date-and-time helper. Its seconds carry which scene to start, so no second helper is needed. */
 export const SHOW = 'input_datetime.theater_showtime';
@@ -159,37 +159,13 @@ export function buildExtras(st, hass) {
   const SC = st.shortcuts;
   const E = st.entities;
   const ph = M.phones;
-  const msg = '(trigger.to_state.state | from_json)';
-  const isJson = tmpl("{{ trigger.to_state is not none and trigger.to_state.state[:1] == '{' }}");
   const triggers = [
-    { trigger: 'state', entity_id: MSG, id: 'msg' },
-    { trigger: 'state', entity_id: REPLY, id: 'reply' },
     ...NOW_ACTIONS.map(([a]) => ({ trigger: 'event', event_type: 'mobile_app_notification_action', event_data: { action: a }, id: a })),
     { trigger: 'event', event_type: 'mobile_app_notification_action', event_data: { action: 'TCC_OFF' }, id: 'TCC_OFF' },
-    ...M.houseReplies.map((_, i) => ({ trigger: 'event', event_type: 'mobile_app_notification_action', event_data: { action: `TCC_R${i}` }, id: `TCC_R${i}` })),
   ];
   const choose = [
-    on('msg', [
-      { condition: 'and', conditions: [isJson] },
-      {
-        choose: [
-          { conditions: [tmpl(`{{ ${msg}.a == 'pause' }}`)], sequence: [...(E.player ? [{ action: 'media_player.media_pause', target: ent(E.player) }] : []), ...lightsUp(st)] },
-          ...(M.tts && M.theaterSpeaker
-            ? [{
-                conditions: [tmpl(`{{ ${msg}.a == 'speak' and (${M.dnd ? 'false' : 'true'} or not is_state('${E.player}', 'playing') or ${msg}.t in ${JSON.stringify(M.allow)}) }}`)],
-                sequence: [{ action: 'tts.speak', target: ent(M.tts), data: { media_player_entity_id: M.theaterSpeaker, message: `{{ ${msg}.t }}` } }],
-              }]
-            : []),
-        ],
-      },
-    ]),
-    on('reply', [
-      { condition: 'and', conditions: [isJson, tmpl(`{{ ${msg}.h is not defined }}`)] },
-      ...(M.notifyAnswers ? say(ph, `{{ ${msg}.t }}`, { tag: 'tcc-answer' }, 'Answer from the theater') : []),
-    ]),
     ...NOW_ACTIONS.map(([a, , key]) => on(a, seqFor(st, key))),
     on('TCC_OFF', runScene(st, 'off')),
-    ...M.houseReplies.map((t, i) => on(`TCC_R${i}`, [{ action: 'input_text.set_value', target: ent(REPLY), data: { value: `{{ {"h": 1, "t": ${JSON.stringify(t)}, "n": now().timestamp() | int} | to_json }}` } }])),
   ];
   SC.tags.forEach((t, i) => {
     triggers.push({ trigger: 'tag', tag_id: t.tag, id: `tag${i}` });
@@ -278,14 +254,14 @@ export function buildExtras(st, hass) {
       ])
     );
   }
-  return { id: EXTRA_ID, alias: 'Theater Control: messages, shortcuts and alerts', description: NOTE, mode: 'queued', max: 10, triggers, conditions: [], actions: [{ choose }] };
+  return { id: EXTRA_ID, alias: 'Theater Control: shortcuts and alerts', description: NOTE, mode: 'queued', max: 10, triggers, conditions: [], actions: [{ choose }] };
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameSet = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const staleScripts = (hass, want) => Object.keys(hass.states).filter((id) => id.startsWith(`script.${DO}`) && !want[id.slice(7)]).map((id) => id.slice(7));
-const HELPERS = [MSG, REPLY, SHARED, SHOW];
-export const hasMessages = (hass) => HELPERS.every((id) => hass.states[id]);
+/* Left over from the messaging feature, which was removed in 1.19. An update takes them away. */
+const OLD_HELPERS = [MSG, REPLY, SHARED];
 export const isAdmin = (hass) => !hass.user || hass.user.is_admin !== false;
 export const followEntity = (hass) => Object.keys(hass.states).find((id) => id.startsWith('automation.') && hass.states[id].attributes.id === AUTO_ID);
 export const hasScript = (hass) => !!hass.states[`script.${SCRIPT_ID}`];
@@ -305,14 +281,13 @@ export async function partsStatus(hass, st) {
   const ids = Object.keys(scripts);
   const [script, auto, extras, ...mine] = await Promise.all([get(`config/script/config/${SCRIPT_ID}`), get(`config/automation/config/${AUTO_ID}`), get(`config/automation/config/${EXTRA_ID}`), ...ids.map((id) => get(`config/script/config/${id}`))]);
   const gone = mine.filter((x) => !x).length;
-  const shared = hass.states[SHARED];
   const pieces = [
     { key: 'script', name: 'Scene runner', state: !script || !hasScript(hass) ? 'missing' : same(script, want.script) ? 'ok' : 'old' },
     { key: 'auto', name: 'Follow the movie rule', state: !auto ? 'missing' : same(auto, want.auto) ? 'ok' : 'old' },
     { key: 'text', name: 'Running-scene memory', state: hass.states[SCENE_TEXT] ? 'ok' : 'missing' },
     { key: 'keys', name: 'Shortcut scripts', state: gone === ids.length ? 'missing' : gone || staleScripts(hass, scripts).length || mine.some((x, i) => x && !same(x, scripts[ids[i]])) ? 'old' : 'ok' },
-    { key: 'extras', name: 'Messages, shortcuts and alerts rule', state: !extras ? 'missing' : same(extras, buildExtras(st, hass)) ? 'ok' : 'old' },
-    { key: 'notes', name: 'Message helpers', state: !hasMessages(hass) ? 'missing' : sameSet(shared.attributes.options || [], sharedOptions(st)) ? 'ok' : 'old' },
+    { key: 'extras', name: 'Shortcuts and alerts rule', state: !extras ? 'missing' : same(extras, buildExtras(st, hass)) ? 'ok' : 'old' },
+    { key: 'show', name: 'Showtime helper', state: hass.states[SHOW] ? 'ok' : 'missing' },
   ];
   const core = pieces.slice(0, 3);
   const overall = pieces.every((p) => p.state === 'ok') ? 'ok' : pieces.every((p) => p.state === 'missing') ? 'none' : core.some((p) => p.state === 'missing') ? 'repair' : 'update';
@@ -336,12 +311,19 @@ export async function installParts(hass, st) {
   const scripts = buildScripts(st);
   for (const id of Object.keys(scripts)) await step(scripts[id].alias, () => hass.callApi('POST', `config/script/config/${id}`, scripts[id]));
   for (const id of staleScripts(hass, scripts)) await step(`Remove ${id}`, () => hass.callApi('DELETE', `config/script/config/${id}`));
-  if (!hass.states[MSG]) await step('Message helper', () => hass.callWS({ type: 'input_text/create', name: 'Theater message', min: 0, max: 255, icon: 'mdi:message-text' }));
-  if (!hass.states[REPLY]) await step('Answer helper', () => hass.callWS({ type: 'input_text/create', name: 'Theater reply', min: 0, max: 255, icon: 'mdi:message-reply-text' }));
   if (!hass.states[SHOW]) await step('Showtime helper', () => hass.callWS({ type: 'input_datetime/create', name: 'Theater showtime', has_date: true, has_time: true, icon: 'mdi:movie-open-play' }));
-  const options = sharedOptions(st);
-  if (!hass.states[SHARED]) await step('Shared message list', () => hass.callWS({ type: 'input_select/create', name: 'Theater messages', options, icon: 'mdi:format-list-bulleted' }));
-  else if (!sameSet(hass.states[SHARED].attributes.options || [], options)) await step('Shared message list', () => hass.callService('input_select', 'set_options', { entity_id: SHARED, options }));
-  await step('Messages, shortcuts and alerts rule', () => hass.callApi('POST', `config/automation/config/${EXTRA_ID}`, buildExtras(st, hass)));
+  await step('Shortcuts and alerts rule', () => hass.callApi('POST', `config/automation/config/${EXTRA_ID}`, buildExtras(st, hass)));
+  /* Tidy up: the three helpers the old messaging feature made. Nothing else uses them, and a failure here is harmless. */
+  for (const id of OLD_HELPERS.filter((x) => hass.states[x])) {
+    const [dom, obj] = id.split('.');
+    try {
+      const list = await hass.callWS({ type: `${dom}/list` });
+      const item = (list || []).find((x) => x.id === obj);
+      if (item) {
+        await hass.callWS({ type: `${dom}/delete`, [`${dom}_id`]: item.id });
+        done.push(`Removed ${id}`);
+      }
+    } catch (_) {}
+  }
   return { done, failed };
 }
