@@ -3,7 +3,7 @@ import { TcBase, watchData } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra, settingsCss } from './extra.js';
-import { SET_DEFAULTS, SECTIONS, settingsOf, seeStates, allPlayers } from './settings-model.js';
+import { SET_DEFAULTS, SECTIONS, settingsOf, seeStates, allPlayers, glowLevel } from './settings-model.js';
 import './slider.js';
 import { partsStatus, installParts, isAdmin, followEntity, hasOldYaml } from './parts.js';
 import { installMore } from './settings-more.js';
@@ -11,7 +11,7 @@ import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.16';
+const VERSION = '1.17';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -422,7 +422,7 @@ class TheaterSettingsCard extends TcBase {
         projector: on(e.projector),
         receiver: on(e.receiver),
         source: this._st(e.receiver)?.attributes.source || '',
-        levels: { ceiling: pct([...L.columns.left, ...L.columns.center, ...L.columns.right]), wall: pct(L.wall), entry: pct(L.entry) },
+        levels: { ceiling: pct([...L.columns.left, ...L.columns.center, ...L.columns.right]), wall: pct(L.wall), entry: pct(L.entry), ...((L.glow || []).length ? { glow: pct(L.glow) } : {}) },
       });
       this._say('Copied the room as it is now');
     };
@@ -463,6 +463,7 @@ class TheaterSettingsCard extends TcBase {
             level('ceiling', 'Ceiling'),
             level('wall', 'Wall sconces'),
             level('entry', 'Entry sconces'),
+            ...this._glowRows(s, upd),
             this._row('Color', '', html`<div class="sws">${this.d.lighting.colors.map((c) => html`<button aria-label=${c.name} title=${c.name} aria-pressed=${JSON.stringify(c.color) === JSON.stringify(s.color)} style="background:${colorCss(c.color)}" @click=${() => upd({ color: c.color })}></button>`)}</div>`),
             this._row('Fade time', '', this._stepper(s.fade, (v) => upd({ fade: v }), { step: 1, min: 0, max: 20, unit: ' s', label: 'Fade time' }))
           )}
@@ -514,6 +515,7 @@ class TheaterSettingsCard extends TcBase {
           grp('Ceiling', ceil, (ids) => this._setCeiling(ids), () => this._setCeiling([])),
           grp('Wall sconces', L.wall, set('wall'), () => set('wall')([])),
           grp('Entry sconces', L.entry, set('entry'), () => set('entry')([])),
+          grp('Screen glow', L.glow || [], set('glow'), () => set('glow')([])),
           ...L.custom.map((g) =>
             grp(
               g.name,
@@ -546,9 +548,37 @@ class TheaterSettingsCard extends TcBase {
           : this._st('input_number.theater_follow_play')
           ? this._card('Follow the movie', num('play', 'Sconces when playing', { step: 5, min: 0, max: 100, unit: '%', label: 'Playing level' }), num('pause', 'Sconces when paused', { step: 5, min: 0, max: 100, unit: '%', label: 'Paused level' }), num('fade', 'Fade time', { step: 1, min: 0, max: 20, unit: ' s', label: 'Fade time' }))
           : this._card('Follow the movie', this._row('Not set up yet', 'Go to System and tap Set up', html`<button class="val" @click=${() => (this._sec = 'system')}>Open System</button>`))}
+        ${(L.glow || []).length
+          ? this._card(
+              'Screen glow',
+              this._row('During the movie', L.glowPlay === 'bias' ? 'A dim neutral white behind the screen, easier on the eyes' : 'The glow goes dark when you press play', this._seg([['off', 'Off'], ['bias', 'Dim white']], L.glowPlay, set('glowPlay'), 'Glow during the movie')),
+              ...(L.glowPlay === 'bias' ? [this._row('Dim white level', '', this._stepper(L.glowBias, set('glowBias'), { step: 1, min: 1, max: 30, unit: '%', label: 'Dim white level' }))] : []),
+              this._row('When paused', 'It comes back at this level', this._stepper(L.glowPause, set('glowPause'), { step: 5, min: 0, max: 100, unit: '%', label: 'Glow when paused' })),
+              this._row('Fade up at the end', 'Rises slowly over 30 seconds when the movie stops', this._sw(L.glowEnd, () => set('glowEnd')(!L.glowEnd), 'Fade up at the end')),
+              this._row('In each scene', 'Level and effect are set per scene', html`<button class="val" @click=${() => this._go('scenes', 'Screen glow')}>Open Scenes</button>`)
+            )
+          : nothing}
         ${this._card('Match the movie', this._row('Color strength', 'How vivid the sconces get', this._stepper(L.matchStrength, set('matchStrength'), { step: 10, min: 30, max: 90, unit: '%', label: 'Color strength' })))}
       </div>
     </div>`;
+  }
+
+  /* The screen glow in a scene: how bright, and optionally one of the strip's own effects. */
+  _glowRows(s, upd) {
+    const ids = (this.d.lighting.glow || []).filter(Boolean);
+    if (!ids.length) return [];
+    const v = glowLevel(s) ?? 0;
+    const fx = [...new Set(ids.flatMap((id) => this._st(id)?.attributes.effect_list || []))].filter((e) => !/^(off|none|solid)$/i.test(e));
+    return [
+      this._row(
+        'Screen glow',
+        '',
+        html`<theater-control-slider class="mini-sl" label="Screen glow level" .min=${0} .max=${100} .step=${5} .value=${v} @commit=${(e) => upd({ levels: { ...s.levels, glow: e.detail.value } })}>
+          <div class="bar-label lit"><span></span><span>${v ? `${v}%` : 'Off'}</span></div>
+        </theater-control-slider>`
+      ),
+      this._row('Glow effect', !fx.length ? 'The strips list no effects in Home Assistant' : v ? '' : 'The glow is off in this scene', html`<button class="val" ?disabled=${!fx.length || !v} @click=${() => this._opts({ title: `Glow effect in ${s.name}`, options: [['', 'Plain color'], ...fx.map((e) => [e, e])], selected: [s.glowFx || ''], done: (e) => upd({ glowFx: e }) })}>${s.glowFx || 'Plain color'}</button>`),
+    ];
   }
 
   /* ---------- place the ceiling lights ---------- */

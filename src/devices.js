@@ -1,3 +1,4 @@
+import { glowLevel } from './settings-model.js';
 /* Added devices: what kind each one is, what a scene may do with it, and the calls that does. */
 const DOMAIN_KIND = {
   light: 'light', switch: 'switch', input_boolean: 'switch', media_player: 'media', remote: 'switch', cover: 'cover', fan: 'fan', climate: 'climate',
@@ -70,10 +71,20 @@ export function callFor(dev, key) {
   }
 }
 /* Everything a scene asks of added devices. */
-export const sceneCalls = (sc, st) =>
-  st.devices.extra
-    .map((dev) => callFor(dev, (sc.devices || {})[dev.id]))
-    .filter(Boolean);
+export const sceneCalls = (sc, st) => [
+  ...st.devices.extra.map((dev) => callFor(dev, (sc.devices || {})[dev.id])).filter(Boolean),
+  ...glowCalls(sc, st),
+];
+/* The strips behind the screen: a level, and optionally one of the strip's own effects. */
+export function glowCalls(sc, st) {
+  const ids = (st.lighting.glow || []).filter(Boolean);
+  const v = glowLevel(sc);
+  if (!ids.length || v == null) return [];
+  if (v <= 0) return [{ domain: 'light', service: 'turn_off', data: { entity_id: ids } }];
+  const out = [{ domain: 'light', service: 'turn_on', data: { entity_id: ids, brightness_pct: v } }];
+  if (sc.glowFx) out.push({ domain: 'light', service: 'turn_on', data: { entity_id: ids, effect: sc.glowFx } });
+  return out;
+}
 
 /* Some TVs and players cannot be switched on over the network. Ask first, so nobody sees a raw error. */
 export function canPower(id, s, on) {

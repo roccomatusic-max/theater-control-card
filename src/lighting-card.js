@@ -83,6 +83,7 @@ class TheaterLightingCard extends TcBase {
     ...TcBase.properties,
     _col: { state: true },
     _target: { state: true },
+    _glowSel: { state: true },
     _sheet: { state: true },
     _swatch: { state: true },
     _pick: { state: true },
@@ -98,6 +99,7 @@ class TheaterLightingCard extends TcBase {
     this._config = DEFAULTS;
     this._col = 'all';
     this._target = 'both';
+    this._glowSel = 'all';
     this._sheet = null;
     this._swatch = null;
     this._pick = { hs: [170, 75] };
@@ -121,6 +123,7 @@ class TheaterLightingCard extends TcBase {
       right: arr(k.ceiling.right),
       wall: arr(k.sconces.wall),
       entry: arr(k.sconces.entry),
+      glow: [],
     };
     this._baseIds = this._ids;
     try {
@@ -150,7 +153,9 @@ class TheaterLightingCard extends TcBase {
       right: L.columns ? st.lighting.columns.right : this._baseIds.right,
       wall: L.wall ? st.lighting.wall : this._baseIds.wall,
       entry: L.entry ? st.lighting.entry : this._baseIds.entry,
+      glow: (st.lighting.glow || []).filter(Boolean),
     };
+    if (this._glowSel !== 'all' && !this._ids.glow.includes(this._glowSel)) this._glowSel = 'all';
     this._custom = st.lighting.custom || [];
     this._rewatch();
   }
@@ -298,7 +303,38 @@ class TheaterLightingCard extends TcBase {
   _targetIds() {
     const ceil = this._ceilingIds('all');
     const sc = [...this._ids.wall, ...this._ids.entry];
-    return this._target === 'ceiling' ? ceil : this._target === 'sconces' ? sc : [...ceil, ...sc];
+    return this._target === 'ceiling' ? ceil : this._target === 'sconces' ? sc : this._target === 'glow' ? this._glowIds() : [...ceil, ...sc, ...this._ids.glow];
+  }
+
+  /* ---------- screen glow ---------- */
+  _glowIds() {
+    return this._glowSel === 'all' ? this._ids.glow : [this._glowSel];
+  }
+  _glowEffects() {
+    const seen = new Set();
+    this._glowIds().forEach((id) => ((this._st(id)?.attributes.effect_list) || []).forEach((e) => seen.add(e)));
+    return [...seen];
+  }
+  _glowEffect(name) {
+    this._haptic();
+    let ids = this._glowIds();
+    const off = ids.filter((id) => this._st(id)?.state !== 'on');
+    if (off.length) this._set(off, 40);
+    if (name) {
+      this._call('light', 'turn_on', { entity_id: ids, effect: name });
+      return;
+    }
+    /* Back to a plain color. Strips that list an "off" effect get that; the rest get their own color sent again. */
+    ids.forEach((id) => {
+      const a = this._st(id)?.attributes || {};
+      const none = (a.effect_list || []).find((e) => /^(off|none|solid)$/i.test(e));
+      if (none) this._call('light', 'turn_on', { entity_id: id, effect: none });
+      else this._call('light', 'turn_on', { entity_id: id, ...(a.hs_color ? { hs_color: a.hs_color } : { color_temp_kelvin: a.color_temp_kelvin || 2700 }) });
+    });
+  }
+  _glowNow() {
+    const fx = this._glowIds().map((id) => this._st(id)).filter((s) => s && s.state === 'on').map((s) => s.attributes.effect).filter((e) => e && !/^(off|none|solid)$/i.test(e));
+    return fx[0] || '';
   }
   _paint(color, quiet) {
     const ids = this._targetIds().filter((id) => this._st(id)?.state === 'on');
@@ -359,7 +395,7 @@ class TheaterLightingCard extends TcBase {
     const ids = COLS.flatMap((c) => this._ids[c].slice(0, n));
     COLS.forEach((c) => this._opt.delete(this._ids[c].join()));
     this._opt.delete(this._ceilingIds('all').join());
-    this._call('light', 'turn_off', { entity_id: ids, transition: 1 });
+    this._call('light', 'turn_off', { entity_id: [...ids, ...this._ids.glow], transition: 1 });
     this._check(ids, false, 'The screen-side lights', () => this._screenSide());
   }
   /* With the Home Assistant parts installed, the levels live in Settings and the rule is rebuilt from them. */
@@ -398,7 +434,7 @@ class TheaterLightingCard extends TcBase {
     this._matched = pic;
     const hs = await this._artColor(this._hass.hassUrl ? this._hass.hassUrl(pic) : pic);
     if (!hs) return;
-    const ids = [...this._ids.wall, ...this._ids.entry].filter((id) => this._st(id)?.state === 'on');
+    const ids = [...this._ids.wall, ...this._ids.entry, ...this._ids.glow].filter((id) => this._st(id)?.state === 'on');
     if (ids.length) this._call('light', 'turn_on', { entity_id: ids, hs_color: hs, transition: 2 });
   }
   _artColor(url) {
@@ -521,13 +557,14 @@ class TheaterLightingCard extends TcBase {
           <div class="rule"></div>
           <div class="head">
             <span class="label">Groups</span>
-            <button class="pill" @click=${this._screenSide}>Screen side off</button>
+            <span style="display:flex;gap:8px">${this._ids.glow.length ? html`<button class="pill" aria-haspopup="dialog" @click=${() => (this._sheet = { type: 'glow' })}>Glow effects</button>` : nothing}<button class="pill" @click=${this._screenSide}>Screen side off</button></span>
           </div>
           ${bar(this._col === 'all' ? 'Ceiling' : `Ceiling, ${COL_NAME[this._col].toLowerCase()} column`, ceilIds, 'The ceiling lights')}
           <div class="seg" role="group" aria-label="Ceiling column">
             ${['all', ...COLS].map((k) => html`<button aria-pressed=${this._col === k} @click=${() => (this._col = k)}>${COL_NAME[k]}</button>`)}
           </div>
           ${this._ids.wall.length ? bar('Wall sconces', this._ids.wall, 'The wall sconces') : nothing} ${this._ids.entry.length ? bar('Entry sconces', this._ids.entry, 'The entry sconces') : nothing}
+          ${this._ids.glow.length ? bar(this._glowNow() ? `Screen glow, ${this._glowNow()}` : 'Screen glow', this._ids.glow, 'The screen glow') : nothing}
           ${(this._custom || []).filter((g) => g.ids.length).map((g) => bar(g.name, g.ids, g.name))}
           <div class="head">
             <span class="label">Color</span>
@@ -535,7 +572,8 @@ class TheaterLightingCard extends TcBase {
               ${[
                 ['ceiling', 'Ceiling'],
                 ['sconces', 'Sconces'],
-                ['both', 'Both, matched'],
+                ...(this._ids.glow.length ? [['glow', 'Glow']] : []),
+                ['both', this._ids.glow.length ? 'All, matched' : 'Both, matched'],
               ].map(([k, n]) => html`<button aria-pressed=${this._target === k} @click=${() => (this._target = k)}>${n}</button>`)}
             </div>
           </div>
@@ -565,7 +603,7 @@ class TheaterLightingCard extends TcBase {
             </div>
           </div>
           <div class="follow">
-            <div><b>Match the movie</b><small>Before it starts, the sconces take their color from its artwork</small></div>
+            <div><b>Match the movie</b><small>Before it starts, the sconces${this._ids.glow.length ? ' and screen glow' : ''} take their color from its artwork</small></div>
             <button
               class="switch"
               role="switch"
@@ -620,6 +658,13 @@ class TheaterLightingCard extends TcBase {
     const sel = this._col;
     return svg`<svg viewBox="0 0 420 560" role="img" aria-label="Room plan. Tap a ceiling column to select it.">
       <path d="M288 536H26V26h368v510h-34" fill="none" stroke="rgba(238,234,228,.28)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      ${this._ids.glow.map((id, i, all) => {
+        /* The glow is drawn as a crisp band just behind the screen line, one stretch per strip. */
+        const lv = this._one(id) / 100;
+        const w = 244 / all.length;
+        const x = 88 + i * w;
+        return svg`<rect x=${x + 2} y="32" width=${w - 4} height="9" rx="4.5" fill=${lv > 0 ? this._cssOf(id) : 'none'} opacity=${lv > 0 ? (0.35 + 0.65 * lv).toFixed(2) : 1} stroke=${lv > 0 ? 'none' : DIM} stroke-width="1.4"/>`;
+      })}
       <path d="M96 46h228" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,.32)'} stroke-width="5" stroke-linecap="round"/>
       <text x="210" y="74" text-anchor="middle" font-size="12.5" fill="#a39d94">Screen</text>
       <rect x="130" y="420" width="160" height="46" rx="10" fill="none" stroke="rgba(238,234,228,.2)" stroke-width="1.4"/>
@@ -680,6 +725,30 @@ class TheaterLightingCard extends TcBase {
               <button class="key go" @click=${() => this._closePicker(true)}>Use this color</button>
             </div>
           </div>
+        </div>`;
+    }
+    if (sh.type === 'glow') {
+      const ids = this._ids.glow;
+      const list = this._glowEffects();
+      const now = this._glowNow();
+      const q = (sh.q || '').toLowerCase();
+      const shown = list.filter((e) => !/^(off|none|solid)$/i.test(e) && e.toLowerCase().includes(q));
+      return html`<div class="veil2" @click=${close}></div>
+        <div class="sheet glow" role="dialog" aria-label="Screen glow effects">
+          <p class="sheet-title" style="margin-bottom:2px">Screen glow</p>
+          <span class="sub">${list.length ? `${shown.length} effects from the ${ids.length === 1 ? 'strip' : 'strips'}. Color and brightness are set on the Lighting tab as usual.` : 'These strips do not list any effects in Home Assistant, so only color and brightness are available.'}</span>
+          ${ids.length > 1
+            ? html`<div class="seg" role="group" aria-label="Which strip" style="margin-top:12px">
+                <button aria-pressed=${this._glowSel === 'all'} @click=${() => (this._glowSel = 'all')}>Both together</button>
+                ${ids.map((id) => html`<button aria-pressed=${this._glowSel === id} @click=${() => (this._glowSel = id)}>${this._st(id)?.attributes.friendly_name || id}</button>`)}
+              </div>`
+            : nothing}
+          ${list.length > 12 ? html`<input class="field" style="margin-top:12px" type="search" aria-label="Search effects" placeholder="Search effects" .value=${sh.q || ''} @input=${(e) => (this._sheet = { ...sh, q: e.target.value })} />` : nothing}
+          <div class="fxgrid">
+            <button class="key ${now ? '' : 'go'}" aria-pressed=${!now} @click=${() => this._glowEffect('')}>Plain color</button>
+            ${shown.map((e) => html`<button class="key ${now === e ? 'go' : ''}" aria-pressed=${now === e} @click=${() => this._glowEffect(e)}>${e}</button>`)}
+          </div>
+          <div class="btnrow"><button class="key" @click=${() => { this._call('light', 'turn_off', { entity_id: this._glowIds(), transition: 1 }); }}>Glow off</button><button class="key go" @click=${close}>Done</button></div>
         </div>`;
     }
     if (sh.type === 'levels') {

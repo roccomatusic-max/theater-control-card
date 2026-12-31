@@ -704,6 +704,29 @@ export const extra = css`
     color: #0a0a0a;
     box-shadow: none;
   }
+  .sheet.glow {
+    right: 0;
+    bottom: 0;
+    width: min(560px, 100%);
+    max-height: 86%;
+    display: flex;
+    flex-direction: column;
+    padding: 22px;
+  }
+  .fxgrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 8px;
+    margin: 14px 0;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .fxgrid .key {
+    min-height: 48px;
+    padding: 0 10px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
   .sheet.house {
     right: 0;
     top: 64px;

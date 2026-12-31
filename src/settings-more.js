@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.17', 'Screen glow: light strips behind the screen get their own group, effects, a color target, a place in every scene, and follow the movie by going dark on play and returning on pause.'],
   ['1.16', 'Movie mode: a stripped-down screen for playback with only the cover art, play/pause and power. It is off until you turn it on under Settings, Movie mode, where you choose when it shows up, how it looks and what the power button does.'],
   ['1.15', 'Source buttons pick their input from the receiver itself, flag any that do not match, and opening an app switches the receiver to that player.'],
   ['1.14', 'App tiles grow to fill the space: the fewer apps you choose, the bigger each one is.'],
@@ -27,7 +28,7 @@ const LABELS = {
   'theater.maxVolume': 'Maximum volume', 'theater.usualVolume': 'Usual volume', 'theater.step': 'Volume step', 'theater.hold': 'Power button hold time', 'theater.art': 'Show artwork', 'theater.ends': 'Show the end time', 'theater.badge': 'Sound format badge', 'theater.sources': 'Source buttons',
   'display.title': 'Home screen title', 'display.dark': 'Dark-room mode', 'display.darkDelay': 'Dark-room start', 'display.darkWake': 'Dark-room controls time', 'display.clock': 'Clock', 'display.dim': 'Dim after sunset', 'display.plan': 'Room plan style', 'display.haptics': 'Vibrate on tap', 'display.movie': 'Movie mode',
   'entities.projector': 'Projector', 'entities.receiver': 'Receiver', 'entities.player': 'Apple TV', 'entities.remote': 'Apple TV remote', 'entities.music': 'Music player',
-  'lighting.columns': 'Ceiling lights', 'lighting.wall': 'Wall sconces', 'lighting.entry': 'Entry sconces', 'lighting.custom': 'Light groups', 'lighting.screenSide': 'Screen side off', 'lighting.matchStrength': 'Match the movie strength', 'lighting.follow': 'Follow the movie levels', 'lighting.colors': 'Preset colors',
+  'lighting.columns': 'Ceiling lights', 'lighting.wall': 'Wall sconces', 'lighting.glow': 'Screen glow strips', 'lighting.glowPlay': 'Glow during the movie', 'lighting.glowBias': 'Glow dim white level', 'lighting.glowPause': 'Glow when paused', 'lighting.glowEnd': 'Glow fade up at the end', 'lighting.entry': 'Entry sconces', 'lighting.custom': 'Light groups', 'lighting.screenSide': 'Screen side off', 'lighting.matchStrength': 'Match the movie strength', 'lighting.follow': 'Follow the movie levels', 'lighting.colors': 'Preset colors',
   'basement.rooms': 'Rooms', 'basement.muteSkip': 'Mute all rooms', 'lock.settings': 'Guest lock',
   'messages.toTheater': 'Quick messages', 'messages.replies': 'Reply buttons', 'messages.house': 'Messages to the house', 'messages.houseReplies': 'Answers from the house', 'messages.phones': 'Phones', 'messages.notifyAnswers': 'Answers as notifications', 'messages.sayHouse': 'Say house messages out loud', 'messages.houseSpeakers': 'House speakers', 'messages.theaterSpeaker': 'Theater speaker', 'messages.tts': 'Voice', 'messages.dnd': 'Hold notes during a movie', 'messages.allow': 'Always let through', 'messages.doorbell': 'Doorbell',
   'shortcuts.nowPlaying': 'Controls in a notification', 'shortcuts.live': 'Live Activity', 'shortcuts.liveUrl': 'Live Activity link', 'shortcuts.leave': 'Ask before I leave it on', 'shortcuts.people': 'People to ask', 'shortcuts.tags': 'Tap tags', 'shortcuts.button': 'Wall button',
@@ -43,7 +44,7 @@ const INDEX = [
   ['Maximum level', 'Maximum volume. The slider stops here', 'theater'], ['Usual level', 'Usual volume. The small marker on the volume bar', 'theater'], ['Plus and minus step', 'Volume step', 'theater'], ['Hold time', 'Power button', 'theater'], ['Source buttons', 'Inputs on the home screen', 'theater'], ['Show artwork', 'Poster on the home screen', 'theater'], ['Show the end time', '', 'theater'], ['Show the sound format badge', 'Dolby Atmos, DTS', 'theater'],
   ['Apps on the Theater tab', 'App launcher, Netflix, Disney+', 'theater'], ['Warm-up before showtime', 'Showtime', 'theater'], ['Watch log', 'What played and for how long', 'system'],
   ['Scenes', 'Movie Night, Gaming, Intermission, All Off', 'scenes'],
-  ['Ceiling', 'Ceiling lights and their layout', 'lighting'], ['Follow the movie', 'Light levels when playing and paused', 'lighting'], ['Match the movie', 'Color strength from the artwork', 'lighting'], ['Preset colors', '', 'lighting'], ['Saved looks', '', 'lighting'], ['Screen side off', 'Lights nearest the screen', 'lighting'],
+  ['Ceiling', 'Ceiling lights and their layout', 'lighting'], ['Screen glow', 'Light strips behind the screen, effects, bias light', 'lighting'], ['Follow the movie', 'Light levels when playing and paused', 'lighting'], ['Match the movie', 'Color strength from the artwork', 'lighting'], ['Preset colors', '', 'lighting'], ['Saved looks', '', 'lighting'], ['Screen side off', 'Lights nearest the screen', 'lighting'],
   ['Rooms', 'Audio zones, TVs and volume limits', 'basement'], ['Rooms included', 'Mute all', 'basement'],
   ['Quick messages to the theater', 'Notes from upstairs', 'messages'], ['Hold notes during a movie', 'Do not disturb', 'messages'], ['Goes to', 'Phones that get notifications', 'messages'], ['Doorbell', '', 'messages'], ['History', 'Notes sent and received', 'messages'], ['Voice', 'Speaking messages out loud', 'messages'],
   ['Siri', 'Voice shortcuts', 'shortcuts'], ['Lock-screen buttons', 'Widgets on your phone', 'shortcuts'], ['Controls in a notification', '', 'shortcuts'], ['Live Activity on the lock screen', 'Dynamic Island, now playing on your iPhone', 'shortcuts'], ['Ask before I leave it on', 'Leaving home', 'shortcuts'], ['Tap tags', 'NFC stickers', 'shortcuts'], ['Wall button', '', 'shortcuts'],
@@ -524,6 +525,7 @@ export function installMore(C) {
       ['Ceiling lights', [...L.columns.left, ...L.columns.center, ...L.columns.right], 'light'],
       ['Wall sconces', L.wall, 'light'],
       ['Entry sconces', L.entry, 'light'],
+      ['Screen glow', L.glow || [], 'light'],
       ['Music', [e.music]],
       ...this.d.basement.rooms.map((r) => [r.name, [r.zone]]),
       ...this.d.devices.players.map((p) => [p.name, [p.entity]]),

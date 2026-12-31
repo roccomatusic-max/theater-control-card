@@ -28,6 +28,12 @@ export const SET_DEFAULTS = {
     wall: ['light.theater_sconces'],
     entry: ['light.theater_entry_sconces'],
     custom: [],
+    /* Strips behind the screen. During a movie they go off or to a dim white; paused, they come back. */
+    glow: [],
+    glowPlay: 'off',
+    glowBias: 6,
+    glowPause: 35,
+    glowEnd: true,
     screenSide: 1,
     matchStrength: 70,
     follow: { play: 15, pause: 45, pauseCeiling: 20, fade: 3 },
@@ -199,3 +205,7 @@ export function sceneVars(s, st) {
 
 /* Every player in the theater: the main one first, then any that were added. */
 export const allPlayers = (st) => [{ id: 'main', name: st.devices.mainName || 'Apple TV', entity: st.entities.player, remote: st.entities.remote, source: st.devices.mainSource || '' }, ...st.devices.players];
+
+/* What a scene does with the screen glow. Scenes saved before the glow existed use these starting levels. */
+const GLOW_START = { movie: 35, gaming: 40, intermission: 45, off: 0 };
+export const glowLevel = (sc) => (sc.levels && sc.levels.glow != null ? sc.levels.glow : GLOW_START[sc.id] != null ? GLOW_START[sc.id] : null);

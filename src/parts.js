@@ -61,6 +61,9 @@ export function buildAutomation(st) {
   const F = L.follow;
   const ceil = [...L.columns.left, ...L.columns.center, ...L.columns.right];
   const sconces = [...L.wall, ...L.entry];
+  const glow = (L.glow || []).filter(Boolean);
+  const on = (pct, fade, more = {}) => (!glow.length ? [] : [{ action: 'light.turn_on', target: { entity_id: glow }, data: { brightness_pct: pct, transition: fade, ...more } }]);
+  const glowPlay = !glow.length ? [] : L.glowPlay === 'bias' ? on(L.glowBias, F.fade, { color_temp_kelvin: 6500 }) : [{ action: 'light.turn_off', target: { entity_id: glow }, data: { transition: F.fade } }];
   return {
     id: AUTO_ID,
     alias: 'Theater Control: lights follow the movie',
@@ -70,14 +73,16 @@ export function buildAutomation(st) {
       ? [
           { trigger: 'state', entity_id: playerIds(st), to: 'playing', id: 'play' },
           { trigger: 'state', entity_id: playerIds(st), to: 'paused', for: { seconds: 1 }, id: 'pause' },
+          ...(glow.length && L.glowEnd ? [{ trigger: 'state', entity_id: playerIds(st), from: 'playing', to: ['idle', 'standby', 'off'], for: { seconds: 3 }, id: 'end' }] : []),
         ]
       : [{ trigger: 'event', event_type: 'theater_control_no_player_chosen' }],
     conditions: st.entities.receiver ? [{ condition: 'state', entity_id: st.entities.receiver, state: 'on' }] : [],
     actions: [
       {
         choose: [
-          { conditions: [{ condition: 'trigger', id: 'play' }], sequence: [...lights(ceil, 0, F.fade), ...lights(sconces, F.play, F.fade)] },
-          { conditions: [{ condition: 'trigger', id: 'pause' }], sequence: [...lights(ceil, F.pauseCeiling, F.fade), ...lights(sconces, F.pause, F.fade)] },
+          { conditions: [{ condition: 'trigger', id: 'play' }], sequence: [...lights(ceil, 0, F.fade), ...lights(sconces, F.play, F.fade), ...glowPlay] },
+          { conditions: [{ condition: 'trigger', id: 'pause' }], sequence: [...lights(ceil, F.pauseCeiling, F.fade), ...lights(sconces, F.pause, F.fade), ...on(L.glowPause, F.fade)] },
+          { conditions: [{ condition: 'trigger', id: 'end' }], sequence: on(L.glowPause, 30) },
         ],
       },
     ],

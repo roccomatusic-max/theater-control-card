@@ -58,6 +58,8 @@
   S['script.clean_up'] = { state: 'off', attributes: { friendly_name: 'Clean up' } };
   S['vacuum.robot'] = { state: 'docked', attributes: { friendly_name: 'Robot vacuum' } };
   if (S['media_player.frame_tv']) S['media_player.frame_tv'].attributes.supported_features = 21260;
+  S['light.screen_strip_left'] = { state: 'off', attributes: { friendly_name: 'Screen strip left', supported_color_modes: ['hs', 'color_temp'], effect_list: ['Sunrise','Sunset','Aurora','Movie','Candlelight','Breathe','Rainbow','Ocean','Forest','Fire','Starry Sky','Party','Gradient','Wave','Meteor','Lightning'], effect: null } };
+  S['light.screen_strip_right'] = { state: 'off', attributes: { friendly_name: 'Screen strip right', supported_color_modes: ['hs', 'color_temp'], effect_list: ['Sunrise','Sunset','Aurora','Movie','Candlelight','Breathe','Rainbow','Ocean','Forest','Fire','Starry Sky','Party','Gradient','Wave','Meteor','Lightning'], effect: null } };
   S['person.me'] = { state: 'home', attributes: { friendly_name: 'Me', source: 'device_tracker.my_phone' } };
   S['person.guest'] = { state: 'home', attributes: { friendly_name: 'Guest' } };
   S['tts.home_assistant_voice'] = { state: 'unknown', attributes: { friendly_name: 'Home Assistant voice' } };
@@ -151,6 +153,8 @@
     const extra = {};
     if (data && data.hs_color) Object.assign(extra, { color_mode: 'hs', hs_color: data.hs_color, rgb_color: hslRgb(data.hs_color[0], data.hs_color[1]), color_temp_kelvin: null });
     if (data && data.color_temp_kelvin) Object.assign(extra, { color_mode: 'color_temp', color_temp_kelvin: data.color_temp_kelvin, hs_color: null, rgb_color: kRgb(data.color_temp_kelvin) });
+    if (data && data.effect) extra.effect = data.effect;
+    else if (data && (data.hs_color || data.color_temp_kelvin) && S[id].attributes.effect_list) extra.effect = null;
     if (pct > 0) set(id, 'on', { brightness: Math.round((pct / 100) * 255), ...extra });
     else S[id] = { state: 'off', attributes: { ...S[id].attributes, brightness: undefined } };
     if (data && data.brightness != null && pct > 0) S[id].attributes.brightness = data.brightness;
