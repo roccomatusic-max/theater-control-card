@@ -8,6 +8,7 @@ import { devicesAt } from './devices.js';
 import { Notes, noteCss } from './notes.js';
 import './slider.js';
 import { settingsOf } from './settings-model.js';
+import { artPalette, spread, hsToRgb } from './match.js';
 import { AUTO_ID, buildAutomation, followEntity, isAdmin } from './parts.js';
 
 const COLS = ['left', 'center', 'right'];
@@ -139,7 +140,8 @@ class TheaterLightingCard extends TcBase {
     const e = k.entities;
     const ents = this._auto ? [e.player, e.projector, this._auto] : Object.values(e);
     this._unsetLights = !Object.values(this._ids).flat().length;
-    this._watched = [...ents, ...Object.values(this._ids).flat(), ...custom, ...(this._xtIds || []), 'sun.sun'].filter(Boolean);
+    const segs = this._hass && this._stg && this._ids.glow.length ? this._glowParts().filter((p) => p.seg).map((p) => p.id) : [];
+    this._watched = [...ents, ...Object.values(this._ids).flat(), ...segs, ...custom, ...(this._xtIds || []), 'sun.sun'].filter(Boolean);
     this._sig = [];
   }
   /* Saved settings win over the dashboard file. */
@@ -307,6 +309,38 @@ class TheaterLightingCard extends TcBase {
   }
 
   /* ---------- screen glow ---------- */
+  /* The glow from left to right: each strip, or its separately colored segments when Home Assistant offers them. */
+  _glowParts() {
+    const L = this._stg.lighting;
+    const strips = this._ids.glow;
+    const ents = (this._hass && this._hass.entities) || {};
+    const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+    const dev = (id) => ents[id] && ents[id].device_id;
+    const chosen = (L.glowSeg || []).filter((id) => this._st(id));
+    let parts;
+    if (chosen.length) {
+      parts = [...chosen].sort(byName).map((id) => ({ id, strip: strips.find((s) => dev(s) && dev(s) === dev(id)) || strips[0], seg: true }));
+    } else {
+      parts = strips.flatMap((s) => {
+        const segs = dev(s) ? Object.keys(ents).filter((e) => e !== s && e.startsWith('light.') && dev(e) === dev(s) && this._st(e)).sort(byName) : [];
+        return segs.length ? segs.map((id) => ({ id, strip: s, seg: true })) : [{ id: s, strip: s, seg: false }];
+      });
+    }
+    return L.glowFlip ? parts.reverse() : parts;
+  }
+  /* Segment colors stand until the whole strip is given one color or an effect from this screen. */
+  _glowPlain(ids) {
+    this._plainAt = this._plainAt || {};
+    ids.forEach((id) => (this._plainAt[id] = Date.now()));
+    this._posterHold = true;
+  }
+  _partCss(p) {
+    if (!p.seg) return this._cssOf(p.id);
+    const s = this._st(p.id);
+    const rgb = s && s.attributes.rgb_color;
+    const fresh = s && Date.parse(s.last_updated || 0) > ((this._plainAt || {})[p.strip] || 0);
+    return rgb && fresh ? `rgb(${rgb.join(',')})` : this._cssOf(p.strip);
+  }
   _glowIds() {
     return this._glowSel === 'all' ? this._ids.glow : [this._glowSel];
   }
@@ -320,6 +354,7 @@ class TheaterLightingCard extends TcBase {
     let ids = this._glowIds();
     const off = ids.filter((id) => this._st(id)?.state !== 'on');
     if (off.length) this._set(off, 40);
+    this._glowPlain(ids);
     if (name) {
       this._call('light', 'turn_on', { entity_id: ids, effect: name });
       return;
@@ -342,6 +377,7 @@ class TheaterLightingCard extends TcBase {
       if (!quiet) this._say('Turn those lights on first, then pick a color');
       return false;
     }
+    this._glowPlain(ids.filter((id) => this._ids.glow.includes(id)));
     this._call('light', 'turn_on', { entity_id: ids, ...colorArgs(color) });
     return true;
   }
@@ -430,12 +466,90 @@ class TheaterLightingCard extends TcBase {
       if (p && p.state === 'playing') this._matched = null;
       return;
     }
-    if (this._matched === pic) return;
+    if (this._matched === pic) {
+      /* Same artwork: only catch up if the glow has come on since. */
+      if (this._poster && this._poster.pic === pic) this._sendPoster();
+      return;
+    }
     this._matched = pic;
-    const hs = await this._artColor(this._hass.hassUrl ? this._hass.hassUrl(pic) : pic);
+    const url = this._hass.hassUrl ? this._hass.hassUrl(pic) : pic;
+    const hs = await this._artColor(url);
     if (!hs) return;
-    const ids = [...this._ids.wall, ...this._ids.entry, ...this._ids.glow].filter((id) => this._st(id)?.state === 'on');
+    const on = (id) => this._st(id)?.state === 'on';
+    const ids = [...this._ids.wall, ...this._ids.entry].filter(on);
+    const poster = this._ids.glow.length && this._stg.lighting.matchGlow !== 'one';
+    if (!poster) ids.push(...this._ids.glow.filter(on));
     if (ids.length) this._call('light', 'turn_on', { entity_id: ids, hs_color: hs, transition: 2 });
+    if (!poster) {
+      this._poster = null;
+      return;
+    }
+    /* The screen glow takes the two strongest colors of the artwork, in the order they sit in the picture. */
+    const pal = await artPalette(url, 2);
+    if (this._matched !== pic) return;
+    const want = Number(this._stg.lighting.matchStrength) || 70;
+    const auto = (pal && pal.length ? pal : []).map((c) => {
+      const h = rgbToHs(c[0], c[1], c[2]);
+      return [h[0], Math.max(want - 15, Math.min(want + 15, h[1]))];
+    });
+    if (!auto.length) auto.push(hs);
+    if (auto.length < 2) auto.push(auto[0]);
+    this._poster = { pic, title: p.attributes.media_title, auto };
+    this._posterHold = false;
+    this.requestUpdate();
+    this._sendPoster();
+  }
+  /* The two colors in use for this movie: the ones being edited, then the user's own for this title, then the artwork's. */
+  _posterColors() {
+    if (this._sheet && this._sheet.type === 'poster') return this._sheet.colors;
+    const own = this._poster && (this._data.posterColors || {})[this._poster.title];
+    return Array.isArray(own) && own.length === 2 ? own : this._poster.auto;
+  }
+  _posterOwn() {
+    return !!(this._poster && (this._data.posterColors || {})[this._poster.title]);
+  }
+  _posterLive() {
+    const p = this._st(this._config.entities.player);
+    return !!(this._data.matchMovie && this._poster && p && ['paused', 'idle'].includes(p.state) && p.attributes.entity_picture === this._poster.pic);
+  }
+  async _sendPoster(force) {
+    if (!this._poster || (this._posterHold && !force)) return;
+    const parts = this._glowParts().filter((p) => this._st(p.strip)?.state === 'on');
+    if (!parts.length) return;
+    const two = this._posterColors();
+    const key = `${this._poster.pic}|${parts.map((p) => p.id).join()}|${two.join()}`;
+    if (this._segSent === key) return;
+    this._segSent = key;
+    this._posterHold = false;
+    const cols = parts.length === 1 ? [two[0]] : spread(two.map(hsToRgb), parts.length).map((c) => rgbToHs(c[0], c[1], c[2]).map(Math.round));
+    /* A few at a time, so a strip with many segments is not flooded with commands. */
+    for (let i = 0; i < parts.length; i++) {
+      if (this._segSent !== key) return;
+      this._call('light', 'turn_on', { entity_id: parts[i].id, hs_color: cols[i], ...(parts[i].seg ? {} : { transition: 1 }) });
+      if (parts[i].seg) await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+  _posterOpen() {
+    this._sheet = { type: 'poster', side: 0, colors: this._posterColors().map((c) => [...c]) };
+  }
+  _posterEdit(hs, send) {
+    const sh = this._sheet;
+    const colors = sh.colors.map((c, i) => (i === sh.side ? hs : c));
+    this._sheet = { ...sh, colors };
+    if (send) this._sendPoster(true);
+  }
+  _posterDone(reset) {
+    const sh = this._sheet;
+    const title = this._poster.title;
+    const all = { ...(this._data.posterColors || {}) };
+    const same = !reset && sh.colors.join() === this._poster.auto.join();
+    delete all[title];
+    if (!reset && !same) all[title] = sh.colors;
+    /* Only the 40 most recent movies keep their own colors. */
+    const keep = Object.fromEntries(Object.entries(all).slice(-40));
+    this._sheet = reset ? { ...sh, colors: this._poster.auto.map((c) => [...c]) } : null;
+    if (JSON.stringify(keep) !== JSON.stringify(this._data.posterColors || {})) this._saveData({ posterColors: keep });
+    this._sendPoster(true);
   }
   _artColor(url) {
     return new Promise((resolve) => {
@@ -603,7 +717,10 @@ class TheaterLightingCard extends TcBase {
             </div>
           </div>
           <div class="follow">
-            <div><b>Match the movie</b><small>Before it starts, the sconces${this._ids.glow.length ? ' and screen glow' : ''} take their color from its artwork</small></div>
+            <div><b>Match the movie</b><small>${this._ids.glow.length && this._stg.lighting.matchGlow !== 'one' && this._glowParts().length > 1 ? 'Before it starts, the sconces take a color from its artwork and the screen glow takes its two main colors' : `Before it starts, the sconces${this._ids.glow.length ? ' and screen glow' : ''} take their color from its artwork`}</small></div>
+            ${this._posterLive() && this._stg.lighting.matchGlow !== 'one' && this._ids.glow.length
+              ? html`<button class="pill duo" aria-haspopup="dialog" aria-label="Poster colors" @click=${() => this._posterOpen()}>${this._posterColors().map((c) => html`<i style="background:${colorCss({ hs: c })}"></i>`)}Colors</button>`
+              : nothing}
             <button
               class="switch"
               role="switch"
@@ -611,6 +728,8 @@ class TheaterLightingCard extends TcBase {
               aria-checked=${!!this._data.matchMovie}
               @click=${() => {
                 this._matched = null;
+                this._segSent = null;
+                this._posterHold = false;
                 this._saveData({ matchMovie: !this._data.matchMovie });
               }}
             ></button>
@@ -658,12 +777,13 @@ class TheaterLightingCard extends TcBase {
     const sel = this._col;
     return svg`<svg viewBox="0 0 420 560" role="img" aria-label="Room plan. Tap a ceiling column to select it.">
       <path d="M288 536H26V26h368v510h-34" fill="none" stroke="rgba(238,234,228,.28)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-      ${this._ids.glow.map((id, i, all) => {
-        /* The glow is drawn as a crisp band just behind the screen line, one stretch per strip. */
-        const lv = this._one(id) / 100;
+      ${this._glowParts().map((p, i, all) => {
+        /* The glow is drawn as a crisp band just behind the screen line, one stretch per strip or segment. */
+        const lv = this._one(p.strip) / 100;
+        const gap = all.length > 8 ? 1 : 2;
         const w = 244 / all.length;
         const x = 88 + i * w;
-        return svg`<rect x=${x + 2} y="32" width=${w - 4} height="9" rx="4.5" fill=${lv > 0 ? this._cssOf(id) : 'none'} opacity=${lv > 0 ? (0.35 + 0.65 * lv).toFixed(2) : 1} stroke=${lv > 0 ? 'none' : DIM} stroke-width="1.4"/>`;
+        return svg`<rect x=${x + gap} y="32" width=${Math.max(2, w - gap * 2)} height="9" rx=${Math.min(4.5, (w - gap * 2) / 2)} fill=${lv > 0 ? this._partCss(p) : 'none'} opacity=${lv > 0 ? (0.35 + 0.65 * lv).toFixed(2) : 1} stroke=${lv > 0 ? 'none' : DIM} stroke-width="1.4"/>`;
       })}
       <path d="M96 46h228" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,.32)'} stroke-width="5" stroke-linecap="round"/>
       <text x="210" y="74" text-anchor="middle" font-size="12.5" fill="#a39d94">Screen</text>
@@ -724,6 +844,34 @@ class TheaterLightingCard extends TcBase {
               <button class="key" @click=${() => this._closePicker(false)}>Cancel</button>
               <button class="key go" @click=${() => this._closePicker(true)}>Use this color</button>
             </div>
+          </div>
+        </div>`;
+    }
+    if (sh.type === 'poster') {
+      const hs = sh.colors[sh.side];
+      const one = this._glowParts().length < 2;
+      const own = this._posterOwn() || sh.colors.join() !== this._poster.auto.join();
+      return html`<div class="veil2" @click=${() => this._posterDone()}></div>
+        <div class="sheet glow" role="dialog" aria-label="Poster colors">
+          <p class="sheet-title" style="margin-bottom:2px">Poster colors</p>
+          <span class="sub">${this._poster.title}. ${own ? 'Your own colors, kept for this movie.' : 'The two main colors of the artwork.'}${one ? ' This glow shows one color at a time, so it uses the left one.' : ''}</span>
+          <div class="duo-row" role="group" aria-label="Which side">
+            ${['Left', 'Right'].map((n, i) => html`<button aria-pressed=${sh.side === i} @click=${() => (this._sheet = { ...sh, side: i })}><i style="background:${colorCss({ hs: sh.colors[i] })}"></i><b>${n}</b></button>`)}
+          </div>
+          <div class="grad">
+            <small>Color</small>
+            <theater-control-slider label="Color" style="--tcs-track:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)" .min=${0} .max=${359} .step=${1} .value=${Math.round(hs[0])}
+              @slide=${(e) => this._posterEdit([e.detail.value, hs[1]])} @commit=${(e) => this._posterEdit([e.detail.value, hs[1]], true)}></theater-control-slider>
+          </div>
+          <div class="grad">
+            <small>Color strength</small>
+            <theater-control-slider label="Color strength" style="--tcs-track:linear-gradient(90deg,#f1ede6,hsl(${hs[0]} 100% 50%))" .min=${8} .max=${100} .step=${1} .value=${Math.round(hs[1])}
+              @slide=${(e) => this._posterEdit([hs[0], e.detail.value])} @commit=${(e) => this._posterEdit([hs[0], e.detail.value], true)}></theater-control-slider>
+          </div>
+          <div class="btnrow" style="margin-top:18px">
+            <button class="key" @click=${() => { this._sheet = { ...sh, colors: [sh.colors[1], sh.colors[0]] }; this._sendPoster(true); }}>Swap sides</button>
+            <button class="key" ?disabled=${!own} @click=${() => this._posterDone(true)}>Use the poster's</button>
+            <button class="key go" @click=${() => this._posterDone()}>Done</button>
           </div>
         </div>`;
     }

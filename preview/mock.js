@@ -60,6 +60,7 @@
   if (S['media_player.frame_tv']) S['media_player.frame_tv'].attributes.supported_features = 21260;
   S['light.screen_strip_left'] = { state: 'off', attributes: { friendly_name: 'Screen strip left', supported_color_modes: ['hs', 'color_temp'], effect_list: ['Sunrise','Sunset','Aurora','Movie','Candlelight','Breathe','Rainbow','Ocean','Forest','Fire','Starry Sky','Party','Gradient','Wave','Meteor','Lightning'], effect: null } };
   S['light.screen_strip_right'] = { state: 'off', attributes: { friendly_name: 'Screen strip right', supported_color_modes: ['hs', 'color_temp'], effect_list: ['Sunrise','Sunset','Aurora','Movie','Candlelight','Breathe','Rainbow','Ocean','Forest','Fire','Starry Sky','Party','Gradient','Wave','Meteor','Lightning'], effect: null } };
+  ['left', 'right'].forEach((side) => [1, 2, 3, 4, 5].forEach((n) => (S[`light.screen_strip_${side}_segment_00${n}`] = { state: 'off', attributes: { friendly_name: `Screen strip ${side} Segment 00${n}`, supported_color_modes: ['hs'] } })));
   S['person.me'] = { state: 'home', attributes: { friendly_name: 'Me', source: 'device_tracker.my_phone' } };
   S['person.guest'] = { state: 'home', attributes: { friendly_name: 'Guest' } };
   S['tts.home_assistant_voice'] = { state: 'unknown', attributes: { friendly_name: 'Home Assistant voice' } };
@@ -97,6 +98,7 @@
   const runSeq = (seq) => (seq || []).forEach((a) => { const ids = [].concat(a.target.entity_id); ids.forEach((id) => S[id] && light(id, a.action === 'light.turn_off' ? 0 : a.data.brightness_pct)); });
   const ENT = {};
   Object.keys(S).forEach((id) => (ENT[id] = { platform: CEIL.includes(id) ? 'wiz' : EXTRA[id] ? EXTRA[id][1] : id.includes('sconce') ? 'hue' : 'other' }));
+  Object.keys(ENT).filter((id) => id.startsWith('light.screen_strip_')).forEach((id) => (ENT[id].device_id = id.includes('_left') ? 'dev_strip_left' : 'dev_strip_right'));
   const cards = [...document.querySelectorAll('[data-card]')];
   /* The preview arrives with its demo devices already chosen. Add ?empty to the address to see a brand-new install. */
   const colIds = (p) => [1, 2, 3, 4].map((n) => 'light.theater_ceiling_' + p + n);

@@ -11,7 +11,7 @@ import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.17';
+const VERSION = '1.18';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -496,6 +496,10 @@ class TheaterSettingsCard extends TcBase {
     const edit = (name, ids, done) => this._pick({ title: 'Add or remove lights', crumb: `Lighting, ${name}`, domains: ['light'], multi: true, selected: ids, flash: true, done });
     const del = (name, fn) => html`<button class="val red" @click=${() => this._confirm(`Delete ${name}?`, 'Only the grouping is removed. The lights stay in Home Assistant and can go in another group.', 'Delete group', fn)}>Delete</button>`;
     const count = (ids) => { const gone = ids.filter((id) => !this._st(id)).length; return !ids.length ? 'No lights chosen yet' : `${ids.length} ${ids.length === 1 ? 'light' : 'lights'}${gone ? `, ${gone} not found in Home Assistant` : ''}`; };
+    const ents = (this.hass && this.hass.entities) || {};
+    const strips = (L.glow || []).filter(Boolean);
+    const autoSeg = strips.flatMap((s) => (ents[s] && ents[s].device_id ? Object.keys(ents).filter((e) => e !== s && e.startsWith('light.') && ents[e].device_id === ents[s].device_id && this._st(e)) : []));
+    const segN = (L.glowSeg || []).length || autoSeg.length;
     const grp = (name, ids, done, clear) => this._row(name, count(ids), html`<button class="val" @click=${() => edit(name, ids, done)}>Edit</button>${del(name, clear)}`);
     const num = (key, label, opt) => {
       const id = `input_number.theater_follow_${key}`;
@@ -555,10 +559,16 @@ class TheaterSettingsCard extends TcBase {
               ...(L.glowPlay === 'bias' ? [this._row('Dim white level', '', this._stepper(L.glowBias, set('glowBias'), { step: 1, min: 1, max: 30, unit: '%', label: 'Dim white level' }))] : []),
               this._row('When paused', 'It comes back at this level', this._stepper(L.glowPause, set('glowPause'), { step: 5, min: 0, max: 100, unit: '%', label: 'Glow when paused' })),
               this._row('Fade up at the end', 'Rises slowly over 30 seconds when the movie stops', this._sw(L.glowEnd, () => set('glowEnd')(!L.glowEnd), 'Fade up at the end')),
+              this._row(
+                'Segments',
+                (L.glowSeg || []).length ? `${L.glowSeg.length} chosen by hand` : autoSeg.length ? `${autoSeg.length} found on the ${strips.length === 1 ? 'strip' : 'strips'}` : 'None found. If Home Assistant lists the strip in sections, choose them here',
+                html`<button class="val" @click=${() => edit('Screen glow segments', L.glowSeg || [], set('glowSeg'))}>${(L.glowSeg || []).length ? 'Edit' : 'Choose'}</button>${(L.glowSeg || []).length ? html`<button class="val" @click=${() => set('glowSeg')([])}>Find for me</button>` : nothing}`
+              ),
+              ...(strips.length + segN > 1 ? [this._row('Swap left and right', 'Turn on if poster colors come out mirrored', this._sw(L.glowFlip, () => set('glowFlip')(!L.glowFlip), 'Swap left and right'))] : []),
               this._row('In each scene', 'Level and effect are set per scene', html`<button class="val" @click=${() => this._go('scenes', 'Screen glow')}>Open Scenes</button>`)
             )
           : nothing}
-        ${this._card('Match the movie', this._row('Color strength', 'How vivid the sconces get', this._stepper(L.matchStrength, set('matchStrength'), { step: 10, min: 30, max: 90, unit: '%', label: 'Color strength' })))}
+        ${this._card('Match the movie', this._row('Color strength', strips.length ? 'How vivid the sconces and glow get' : 'How vivid the sconces get', this._stepper(L.matchStrength, set('matchStrength'), { step: 10, min: 30, max: 90, unit: '%', label: 'Color strength' })), ...(strips.length ? [this._row('Screen glow takes', L.matchGlow === 'one' ? 'The same single color as the sconces' : strips.length + segN > 1 ? 'The two main colors of the artwork, left and right. Change them per movie from the Colors button on the Lighting tab' : 'Needs two strips, or a strip with segments, to show more than one', this._seg([['one', 'One color'], ['poster', 'Poster colors']], L.matchGlow, set('matchGlow'), 'Screen glow takes'))] : []))}
       </div>
     </div>`;
   }

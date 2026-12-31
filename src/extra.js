@@ -727,6 +727,57 @@ export const extra = css`
     font-size: 14px;
     overflow-wrap: anywhere;
   }
+  .pill.duo {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pill.duo i {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  }
+  .pill.duo i + i {
+    margin-left: -10px;
+    margin-right: 2px;
+  }
+  .duo-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 14px 0 4px;
+  }
+  .duo-row button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 60px;
+    padding: 0 14px;
+    border-radius: 14px;
+    border: 1.5px solid transparent;
+    background: rgba(255, 255, 255, 0.06);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .duo-row button[aria-pressed='true'] {
+    border-color: var(--tc-text, #eeeae4);
+  }
+  .duo-row i {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  }
+  .sheet.glow .grad {
+    margin-top: 14px;
+  }
+  .sheet.glow .grad small {
+    display: block;
+    margin-bottom: 6px;
+    opacity: 0.7;
+  }
   .sheet.house {
     right: 0;
     top: 64px;
