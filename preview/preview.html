@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Theater Control preview</title>
-<meta name="claude:search" content="A working preview of the Theater Control panel for Home Assistant, running against demo devices. Switch between the Theater, Lighting, Basement and Settings tabs to try scenes, volume, lights on a room plan and basement audio rooms. Dark, touch-first control screens. Nothing here controls real equipment.">
+<meta name="claude:search" content="A working preview of the Theater Control panel for Home Assistant, running against demo devices. Switch between the Theater, Watch, Lighting, Basement and Settings tabs to try scenes, volume, lights on a room plan and basement audio rooms. Dark, touch-first control screens. Nothing here controls real equipment.">
 <style>
   html, body { margin: 0; background: #000; }
-  .bar { height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: #1c1c1c; color: #e1e1e1; font: 500 16px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .bar { height: 56px; box-sizing: border-box; overflow-x: auto; scrollbar-width: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: #1c1c1c; color: #e1e1e1; font: 500 16px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; }
   .bar .name { margin-right: 14px; white-space: nowrap; }
-  .bar button { height: 56px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: #a8a8a8; font: 500 14px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; }
+  .bar button { flex: none; height: 56px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: #a8a8a8; font: 500 14px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; }
   .bar button.on { color: #fff; border-bottom-color: #fff; }
   .bar button:focus-visible { outline: 2px solid #dde6fa; outline-offset: -4px; }
   .bar span.note { margin-left: auto; font-weight: 400; font-size: 13px; color: #a8a8a8; }
@@ -18,9 +18,10 @@
 </head>
 <body>
 <div class="bar"><span class="name">Home Assistant</span>
-<button data-tab="home">Theater</button><button data-tab="lighting">Lighting</button><button data-tab="basement">Basement</button><button data-tab="more">Your tabs</button><button data-tab="settings">Settings</button>
+<button data-tab="home">Theater</button><button data-tab="watch">Watch</button><button data-tab="lighting">Lighting</button><button data-tab="basement">Basement</button><button data-tab="more">Your tabs</button><button data-tab="settings">Settings</button>
 <span class="note">Preview with demo devices. Nothing here controls real equipment.</span></div>
 <theater-control-card data-card="home"></theater-control-card>
+<theater-watch-card data-card="watch"></theater-watch-card>
 <theater-lighting-card data-card="lighting"></theater-lighting-card>
 <theater-basement-card data-card="basement"></theater-basement-card>
 <theater-more-card data-card="more"></theater-more-card>

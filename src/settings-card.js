@@ -8,13 +8,15 @@ import './slider.js';
 import { partsStatus, installParts, isAdmin, followEntity, hasOldYaml } from './parts.js';
 import { installMore } from './settings-more.js';
 import { installDevices } from './settings-devices.js';
+import { installWatch } from './settings-watch.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.20';
+const VERSION = '1.21';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
+  ['watch', 'Watch'],
   ['scenes', 'Scenes'],
   ['lighting', 'Lighting'],
   ['basement', 'Basement'],
@@ -27,6 +29,7 @@ const NAV = [
 const HEAD = {
   devices: 'What each part is linked to',
   theater: 'Home screen options',
+  watch: 'The movie wall and the Apple TV',
   scenes: 'What each scene does',
   lighting: 'Lights, looks and colors',
   basement: 'Rooms and what they play',
@@ -1086,6 +1089,7 @@ class TheaterSettingsCard extends TcBase {
 
 installMore(TheaterSettingsCard);
 installDevices(TheaterSettingsCard);
+installWatch(TheaterSettingsCard);
 
 if (!customElements.get('theater-settings-card')) {
   customElements.define('theater-settings-card', TheaterSettingsCard);

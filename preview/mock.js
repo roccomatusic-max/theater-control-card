@@ -66,7 +66,7 @@
   S['tts.home_assistant_voice'] = { state: 'unknown', attributes: { friendly_name: 'Home Assistant voice' } };
   S['event.wall_button'] = { state: 'unknown', attributes: { friendly_name: 'Theater wall button', event_type: 'single' } };
   S['binary_sensor.front_doorbell'] = { state: 'off', attributes: { friendly_name: 'Front doorbell' } };
-  const SERVICES = { notify: { mobile_app_my_phone: {}, mobile_app_kitchen_tablet: {}, mobile_app_family_phone: {} } };
+  const SERVICES = { notify: { mobile_app_my_phone: {}, mobile_app_kitchen_tablet: {}, mobile_app_family_phone: {} }, apple_tv: { set_keyboard_text: {}, append_keyboard_text: {}, clear_keyboard_text: {} } };
   S['input_text.theater_scene'] = { state: 'Movie Night', attributes: {} };
   S['script.theater_scene'] = { state: 'off', attributes: {} };
   S['media_player.theater_apple_tv'].attributes.source_list = ['Netflix', 'Disney+', 'Apple TV', 'Prime Video', 'Max', 'Hulu', 'Plex', 'YouTube', 'Peacock', 'Paramount+', 'ESPN', 'Music', 'Photos', 'Settings'];
@@ -99,10 +99,12 @@
   const ENT = {};
   Object.keys(S).forEach((id) => (ENT[id] = { platform: CEIL.includes(id) ? 'wiz' : EXTRA[id] ? EXTRA[id][1] : id.includes('sconce') ? 'hue' : 'other' }));
   Object.keys(ENT).filter((id) => id.startsWith('light.screen_strip_')).forEach((id) => (ENT[id].device_id = id.includes('_left') ? 'dev_strip_left' : 'dev_strip_right'));
+  ENT['media_player.theater_apple_tv'].device_id = 'dev_atv';
   const cards = [...document.querySelectorAll('[data-card]')];
   /* The preview arrives with its demo devices already chosen. Add ?empty to the address to see a brand-new install. */
   const colIds = (p) => [1, 2, 3, 4].map((n) => 'light.theater_ceiling_' + p + n);
   const DEMO = { settings: {
+    ...(location.search.includes('nokey') ? {} : { watch: { key: 'preview-demo-key' } }),
     entities: { projector: 'media_player.theater_projector', receiver: 'media_player.theater_receiver', player: 'media_player.theater_apple_tv', remote: 'remote.theater_apple_tv', music: 'media_player.basement_music' },
     lighting: { columns: { left: colIds('l'), center: colIds('c'), right: colIds('r') }, wall: ['light.theater_sconces'], entry: ['light.theater_entry_sconces'] },
     basement: { rooms: [
@@ -152,7 +154,7 @@
     const avg = CEIL.reduce((a, id) => a + (S[id].state === 'on' ? S[id].attributes.brightness || 255 : 0), 0) / CEIL.length;
     S['light.theater_ceiling'] = avg > 0 ? { state: 'on', attributes: { brightness: Math.round(avg) } } : { state: 'off', attributes: {} };
   };
-  const push = () => { syncCeiling(); const hass = { states: S, entities: ENT, services: SERVICES, config: { version: 'preview' }, user: { is_admin: true, name: 'upstairs' }, callService, callWS, callApi, hassUrl: (p) => p }; cards.forEach((c) => (c.hass = hass)); };
+  const push = () => { syncCeiling(); const hass = { states: S, entities: ENT, devices: { dev_atv: { config_entries: ['entry_atv'] } }, services: SERVICES, config: { version: 'preview' }, user: { is_admin: true, name: 'upstairs' }, callService, callWS, callApi, hassUrl: (p) => p }; cards.forEach((c) => (c.hass = hass)); };
   const light1 = (id, pct, data) => {
     const extra = {};
     if (data && data.hs_color) Object.assign(extra, { color_mode: 'hs', hs_color: data.hs_color, rgb_color: hslRgb(data.hs_color[0], data.hs_color[1]), color_temp_kelvin: null });
@@ -178,7 +180,7 @@
       on ? lights(0, num('input_number.theater_follow_play'), 10) : lights(20, num('input_number.theater_follow_pause'), num('input_number.theater_follow_pause'));
     }
   };
-  const film = () => set(ATV, 'playing', { media_title: 'Captain America: Civil War', app_name: 'Apple TV', media_duration: 8820, media_position: 2532, media_position_updated_at: now(), entity_picture: POSTER });
+  const film = () => Date.now() - lastLink < 20000 || set(ATV, 'playing', { media_title: 'Captain America: Civil War', app_name: 'Apple TV', media_duration: 8820, media_position: 2532, media_position_updated_at: now(), entity_picture: POSTER });
   const zones = ['kitchen', 'dining', 'gym', 'patio'].map((z) => `media_player.lync_${z}`);
   const scenes = {
     'script.theater_movie_night': () => { set('media_player.theater_projector', 'on'); set('media_player.theater_receiver', 'on', { source: 'Apple TV', sound_mode: 'MOVIE', sound_mode_raw: 'DOLBY ATMOS', volume_level: S['media_player.theater_receiver'].attributes.volume_level ?? 0.45 }); lights(0, 15, 10); film(); set('input_select.theater_mode', 'Movie Night'); },
@@ -260,14 +262,17 @@
         });
       }
       else if (domain === 'script') { set(id, 'on'); setTimeout(() => { scenes[id] && scenes[id](); set(id, 'off'); push(); }, 1900); }
-      else if (domain === 'remote') { const d = { skip_forward: 10, skip_backward: -10 }[data.command]; if (d) set(ATV, null, { media_position: Math.max(0, pos() + d), media_position_updated_at: now() }); }
+      else if (domain === 'remote') { remoteKey(data.command); const d = { skip_forward: 10, skip_backward: -10 }[data.command]; if (d) set(ATV, null, { media_position: Math.max(0, pos() + d), media_position_updated_at: now() }); }
       else if (domain === 'media_player') {
         const a = S[id].attributes;
         if (service === 'volume_set') set(id, null, { volume_level: data.volume_level });
         if (service === 'volume_up') set(id, null, { volume_level: Math.min(0.98, (a.volume_level || 0) + 0.005) });
         if (service === 'volume_down') set(id, null, { volume_level: Math.max(0, (a.volume_level || 0) - 0.005) });
         if (service === 'volume_mute') set(id, null, { is_volume_muted: data.is_volume_muted });
-        if (service === 'select_source') set(id, null, id === ATV ? { source: data.source, app_name: data.source } : { source: data.source });
+        if (service === 'select_source') set(id, null, id === ATV ? { source: data.source, app_name: data.source, app_id: (WATCH_APPS.find((w) => w[1] === data.source) || [])[2] || 'app.' + data.source, media_title: undefined, entity_picture: undefined } : { source: data.source });
+        if (service === 'select_source' && id === ATV && ['off', 'standby', 'playing', 'paused'].includes(S[id].state)) set(id, 'idle');
+        if (service === 'play_media' && id === ATV) playMedia(data);
+        if (service === 'turn_on' && id === ATV) { set(id, 'idle', { app_name: 'Home', app_id: 'com.apple.HeadBoard' }); return; }
         if (service === 'turn_on') set(id, 'on', id.includes('receiver') ? { volume_level: a.volume_level ?? 0.45, source: a.source || 'Apple TV' } : {});
         if (service === 'turn_off') set(id, 'off', { is_volume_muted: false });
         if (service === 'media_pause') set(id, 'paused');
@@ -277,6 +282,91 @@
     });
     push();
     return Promise.resolve();
+  }
+
+  /* ---------- Watch tab: a made-up movie catalog and an Apple TV that reacts to links ---------- */
+  const WATCH_APPS = [[/tv\.apple\.com/, 'Apple TV', 'com.apple.TVWatchList'], [/disneyplus\.com/, 'Disney+', 'com.disney.disneyplus'], [/hulu/, 'Hulu', 'com.hulu.plus'], [/peacocktv\.com/, 'Peacock', 'com.peacocktv.peacock']];
+  const hex = (n, len) => (n * 2654435761 >>> 0).toString(16).padStart(8, '0').repeat(2).slice(0, len);
+  const uuid = (i) => `${hex(i + 1, 8)}-${hex(i + 7, 4)}-4${hex(i + 3, 3)}-8${hex(i + 5, 3)}-${hex(i + 11, 12)}`;
+  const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const demoPoster = (title, hue) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 46% 34%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360} 52% 11%)"/></linearGradient></defs><rect width="240" height="360" fill="url(#g)"/><circle cx="${60 + (hue % 120)}" cy="${120 + (hue % 70)}" r="${58 + (hue % 40)}" fill="hsl(${(hue + 24) % 360} 60% 62%)" opacity=".22"/>${title.split(' ').reduce((rows, w) => { const last = rows[rows.length - 1]; if (last && (last + ' ' + w).length <= 11) rows[rows.length - 1] = last + ' ' + w; else rows.push(w); return rows; }, []).map((row, i) => `<text x="20" y="${52 + i * 34}" font-family="Georgia, serif" font-size="29" fill="#f3efe8">${row.replace(/&/g, '&amp;')}</text>`).join('')}</svg>`);
+  /* title, year, minutes, genres, where it is: a d h p (included), f (free on Peacock), then rent and buy prices on Apple TV */
+  const DEMO_FILMS = [
+    ['Harbor Lights', 2026, 118, 'drama', 'h', 5.99, 19.99], ['The Long Orbit', 2026, 141, 'scifi adventure', '', 19.99, 24.99], ['Paper Lanterns', 2025, 96, 'family animation', 'd', 3.99, 14.99], ['Northbound', 2025, 109, 'thriller', 'p', 5.99, 14.99],
+    ['Small Hours', 2026, 102, 'comedy', 'a', 0, 0], ['Glass Kingdom', 2026, 128, 'action adventure', '', 5.99, 19.99], ['Juniper Street', 2024, 94, 'comedy romance', 'hp', 3.99, 9.99], ['The Cartographer', 2025, 133, 'drama history', 'a', 0, 0],
+    ['Moonwake', 2026, 88, 'animation family', 'd', 0, 0], ['Red Clay', 2025, 121, 'crime thriller', 'h', 4.99, 14.99], ['Static', 2026, 99, 'horror', '', 6.99, 19.99], ['Ninth Inning', 2024, 112, 'documentary', 'f', 3.99, 12.99],
+    ['Tidewater', 2025, 107, 'drama romance', 'p', 5.99, 14.99], ['Overclocked', 2026, 124, 'action scifi', 'dh', 5.99, 19.99], ['A Field in Winter', 2023, 116, 'drama war', '', 3.99, 9.99], ['Bramble & Finch', 2026, 91, 'family comedy', 'd', 0, 0],
+    ['The Quiet Mile', 2025, 103, 'thriller mystery', '', 0, 14.99], ['Saltwater Kids', 2024, 97, 'family adventure', 'dp', 3.99, 9.99], ['Last Call at Odessa', 2026, 111, 'comedy drama', 'h', 0, 0], ['Vanta', 2026, 136, 'scifi thriller', 'a', 0, 0],
+    ['Copper Canyon', 2025, 119, 'western action', '', 5.99, 14.99], ['Lullaby for Giants', 2026, 101, 'fantasy family', 'd', 5.99, 19.99], ['The Understudy', 2024, 108, 'comedy', 'p', 3.99, 9.99], ['Deep Field', 2025, 92, 'documentary', 'a', 0, 0],
+    ['Hollow Pine', 2026, 98, 'horror mystery', 'h', 5.99, 14.99], ['Second Wind', 2024, 113, 'drama', 'f', 3.99, 9.99], ['Kite Season', 2025, 95, 'animation family', '', 4.99, 14.99], ['Night Ferry', 2026, 126, 'crime drama', 'p', 5.99, 19.99],
+    ['Sugar & Smoke', 2025, 104, 'romance comedy', 'h', 3.99, 9.99], ['The Ironworks', 2023, 131, 'history drama', '', 3.99, 0], ['Polar Express Lane', 2026, 87, 'family comedy', 'd', 0, 0], ['Afterimage', 2026, 117, 'scifi mystery', '', 0, 0],
+    ['Wild Rye', 2024, 106, 'drama', 'a', 0, 0], ['Ten Thousand Steps', 2025, 93, 'documentary', 'h', 0, 9.99], ['Breakwater', 2026, 129, 'action thriller', 'p', 6.99, 19.99], ['The Honey Thief', 2025, 99, 'comedy crime', 'dh', 3.99, 12.99],
+    ['Lowlands', 2024, 122, 'war drama', '', 3.99, 9.99], ['Pilot Light', 2026, 90, 'romance', 'a', 0, 0], ['Marrow', 2025, 105, 'horror', 'p', 4.99, 14.99], ['Green Room Blues', 2024, 110, 'music drama', 'f', 3.99, 9.99],
+    ['Starling', 2026, 100, 'animation adventure', 'd', 5.99, 19.99], ['Borrowed Time', 2025, 115, 'thriller', 'h', 5.99, 14.99], ['The Orchard Year', 2023, 127, 'drama', '', 2.99, 7.99], ['Two for the Road North', 2026, 97, 'comedy adventure', 'p', 0, 0],
+  ];
+  const DEMO_LINKS = {};
+  const DEMO_SHOWS = DEMO_FILMS.map(([title, year, minutes, genres, where, rent, buy], i) => {
+    const id = uuid(i);
+    const tv = `https://tv.apple.com/us/movie/${slug(title)}/umc.cmc.demo${i}`;
+    const svc = (sid) => ({ id: sid, name: sid });
+    const opts = [];
+    if (where.includes('a')) opts.push({ service: svc('apple'), type: 'subscription', link: tv, quality: 'uhd' });
+    if (where.includes('d')) opts.push({ service: svc('disney'), type: 'subscription', link: `https://www.disneyplus.com/browse/entity-${id}`, quality: 'uhd' });
+    if (where.includes('h')) opts.push({ service: svc('hulu'), type: 'subscription', link: `https://www.hulu.com/movie/${slug(title)}-${id}`, videoLink: `https://www.hulu.com/watch/${id}`, quality: 'hd' });
+    if (where.includes('p') || where.includes('f')) opts.push({ service: svc('peacock'), type: where.includes('f') ? 'free' : 'subscription', link: `https://www.peacocktv.com/watch/asset/movies/${slug(title)}/${id}`, quality: 'hd' });
+    const price = (n) => ({ amount: n.toFixed(2), currency: 'USD', formatted: `${n.toFixed(2)} USD` });
+    if (rent) opts.push({ service: svc('apple'), type: 'rent', link: tv, quality: 'sd', price: price(rent - 1) }, { service: svc('apple'), type: 'rent', link: tv, quality: 'uhd', price: price(rent) });
+    if (buy) opts.push({ service: svc('apple'), type: 'buy', link: tv, quality: 'uhd', price: price(buy) });
+    opts.forEach((o) => { DEMO_LINKS[o.link] = title; if (o.videoLink) DEMO_LINKS[o.videoLink] = title; });
+    DEMO_LINKS[id] = title;
+    const poster = demoPoster(title, (i * 47) % 360);
+    return { id: String(1000 + i), imdbId: `tt${7000000 + i}`, title, releaseYear: year, runtime: minutes, rating: 60 + ((i * 7) % 35), overview: `A made-up movie for this preview. ${title} is not real, and neither is what it costs or where it plays. On the real panel this line is the story in a few sentences.`, genres: genres.split(' ').map((g) => ({ id: g, name: g === 'scifi' ? 'Sci-fi' : g[0].toUpperCase() + g.slice(1) })), imageSet: { verticalPoster: { w240: poster, w360: poster, w480: poster, w600: poster, w720: poster } }, streamingOptions: { us: opts } };
+  });
+  const realFetch = window.fetch ? window.fetch.bind(window) : null;
+  window.fetch = (url, init) => {
+    const m = String(url).match(/^https:\/\/(?:api\.movieofthenight\.com\/v4|streaming-availability\.p\.rapidapi\.com)(\/[^?]*)\??(.*)$/);
+    if (!m) return realFetch ? realFetch(url, init) : Promise.reject(new Error('offline'));
+    const q = Object.fromEntries(new URLSearchParams(m[2]));
+    const key = ((init && init.headers) || {})['X-API-Key'] || ((init && init.headers) || {})['X-RapidAPI-Key'] || '';
+    window.__mock.lookups = (window.__mock.lookups || 0) + 1;
+    const answer = (status, body) => new Promise((ok) => setTimeout(() => ok({ ok: status < 300, status, json: () => Promise.resolve(body) }), 350));
+    if (window.__mock.catalogDown) return Promise.reject(new TypeError('Failed to fetch'));
+    if (!key || /^bad/.test(key)) return answer(401, { message: 'Invalid API key' });
+    if (window.__mock.catalogLimit) return answer(429, { message: 'Too many requests' });
+    if (m[1] === '/shows/search/title') return answer(200, DEMO_SHOWS.filter((x) => x.title.toLowerCase().includes(String(q.title || '').toLowerCase())).slice(0, 20));
+    if (m[1] === '/shows/search/filters') {
+      const cats = String(q.catalogs || '').split(',').filter(Boolean).map((c) => c.split('.'));
+      let list = DEMO_SHOWS.filter((x) => x.streamingOptions.us.some((o) => cats.some(([sid, type]) => o.service.id === sid && (!type || o.type === type))));
+      if (q.genres) list = list.filter((x) => x.genres.some((g) => q.genres.split(',').includes(g.id)));
+      if (q.year_min) list = list.filter((x) => x.releaseYear >= Number(q.year_min));
+      const from = Number(q.cursor) || 0;
+      return answer(200, { shows: list.slice(from, from + 20), hasMore: list.length > from + 20, nextCursor: list.length > from + 20 ? String(from + 20) : undefined });
+    }
+    return answer(404, { message: 'Not found' });
+  };
+  /* What each pretend app does with a link, so every path on the Remote can be tried:
+     Disney+ and Hulu app links start the movie, Apple TV and Hulu web links stop on the movie's page, Peacock only opens. */
+  let lastLink = 0;
+  let pending = '';
+  function playMedia(data) {
+    const url = String(data.media_content_id || '');
+    const app = WATCH_APPS.find(([re]) => re.test(url));
+    window.__mock.links = [...(window.__mock.links || []), url];
+    if (!app || window.__mock.linkFails) throw new Error('Could not open that link');
+    lastLink = Date.now();
+    const idm = decodeURIComponent(url).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+    const title = DEMO_LINKS[url] || (idm && DEMO_LINKS[idm[0]]) || 'A movie';
+    const starts = app[1] === 'Disney+' || /^hulu:\/\//.test(url);
+    const page = app[1] === 'Apple TV' || (app[1] === 'Hulu' && !starts);
+    pending = page ? title : '';
+    setTimeout(() => {
+      set(ATV, starts ? 'playing' : 'idle', { app_name: app[1], app_id: app[2], source: app[1], media_title: starts ? title : undefined, entity_picture: undefined, media_duration: starts ? 6600 : undefined, media_position: 0, media_position_updated_at: now() });
+      push();
+    }, 1400);
+  }
+  function remoteKey(cmd) {
+    if (cmd === 'select' && pending && S[ATV].state !== 'playing') { set(ATV, 'playing', { media_title: pending, media_duration: 6600, media_position: 0, media_position_updated_at: now() }); pending = ''; }
+    if (cmd === 'home') { pending = ''; set(ATV, 'idle', { app_name: 'Home', app_id: 'com.apple.HeadBoard', media_title: undefined, entity_picture: undefined }); }
   }
   window.__mock = { S, set, light, lights, push, scenes, play, CEIL, sent: [], calls: [] };
   window.__mock.userData = (v) => (v === undefined ? userData : (userData = v));
@@ -289,5 +379,5 @@
   tabs.forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
   window.__show = show;
   const start = (location.hash || '').slice(1);
-  show(/^(lighting|basement|settings|phone|more)$/.test(start) ? start : 'home');
+  show(/^(watch|lighting|basement|settings|phone|more)$/.test(start) ? start : 'home');
 })();

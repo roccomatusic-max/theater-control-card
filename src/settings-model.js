@@ -93,10 +93,12 @@ export const SET_DEFAULTS = {
     button: { entity: '', once: 'playpause', twice: 'lights', hold: 'scene:off' },
   },
   health: { alert: false, wait: 5 },
+  /* The Watch tab. `services` are the ones you pay for, in the order to prefer them. `links` holds how each app is handed a movie. */
+  watch: { key: '', services: ['apple', 'disney', 'hulu', 'peacock'], prices: true, scene: true, sceneId: 'movie', links: {} },
   devices: { mainName: 'Apple TV', mainSource: '', players: [], extra: [], tabs: [] },
 };
 
-export const SECTIONS = ['display', 'theater', 'entities', 'lighting', 'scenes', 'basement', 'lock', 'messages', 'shortcuts', 'health', 'devices'];
+export const SECTIONS = ['display', 'theater', 'entities', 'lighting', 'scenes', 'basement', 'lock', 'messages', 'shortcuts', 'health', 'watch', 'devices'];
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 /* Saved settings laid over the defaults. Lists replace whole; groups of options merge key by key. */
