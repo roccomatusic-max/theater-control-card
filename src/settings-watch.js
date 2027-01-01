@@ -1,7 +1,7 @@
 import { html, nothing } from 'lit';
 import { icons } from './icons.js';
 import { isAdmin } from './parts.js';
-import { Catalog, SERVICES, SERVICE_IDS, STORE_NAME, STYLES, STYLE_HELP, DEFAULT_STYLE, plan, linkFor, appFor } from './catalog.js';
+import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, STYLES, STYLE_HELP, DEFAULT_STYLE, plan, linkFor, appFor } from './catalog.js';
 
 const WATCH_CARD = 'custom:theater-watch-card';
 const WATCH_VIEW = { title: 'Watch', path: 'watch', icon: 'mdi:movie-open-play', type: 'panel', cards: [{ type: WATCH_CARD }] };
@@ -53,7 +53,7 @@ export function installWatch(C) {
             'Catalog key',
             tail,
             html`${W.key ? html`<button class="val red" @click=${() => set('key')('')}>Clear</button>` : nothing}
-              <button class="val ${W.key ? '' : 'go'}" @click=${() => this._askText('Catalog key', '', (v) => set('key')(v.replace(/\s+/g, '')), 'Paste the key')}>${W.key ? 'Change' : 'Add'}</button>`
+              <button class="val ${W.key ? '' : 'go'}" @click=${() => this._askText('Catalog key', '', (v) => (cleanKey(v).length < 8 ? this._say('That does not look like a whole key') : set('key')(cleanKey(v))), 'Paste the key')}>${W.key ? 'Change' : 'Add'}</button>`
           ),
           this._row('Check the key', 'Asks the catalog for one page of movies', html`<button class="val" ?disabled=${!W.key || this._trying === 'key'} @click=${() => this._checkKey()}>${this._trying === 'key' ? 'Checking' : 'Check'}</button>`),
           this._row('Load fresh movies', 'The wall keeps what it loaded for half a day, to save lookups', html`<button class="val" @click=${() => { new Catalog(W.key).clear(); this._say('Cleared. The wall loads fresh movies next time.'); }}>Refresh</button>`)

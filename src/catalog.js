@@ -150,11 +150,18 @@ export class CatalogError extends Error {
 const SAY = {
   key: 'The catalog did not accept the key. Check it under Settings, Watch.',
   limit: "Today's free lookups are used up. Movies already loaded still work, and the rest come back tomorrow.",
-  net: 'The movie catalog could not be reached. Check the internet connection and try again.',
+  net: 'The movie catalog could not be reached. Check the internet connection, and any content blocker in this browser, then try again.',
   api: 'The movie catalog answered with an error.',
 };
 
 const isRapid = (key) => /msh[0-9a-z]+jsn/i.test(key);
+/* A pasted key often carries things that are not part of it: a label in front, quotes, a line break, or a character
+   that cannot be seen. A browser refuses to send any of those, so they are taken off before the key is kept or used. */
+export const cleanKey = (key) =>
+  String(key || '')
+    .replace(/^[\s"'`\u2018-\u201f]*(x-(rapid)?api-key|api[ _-]?key|key)\s*[:=]\s*/i, '')
+    .replace(/[^\x21-\x7e]/g, '')
+    .replace(/^["'`]+|["'`]+$/g, '');
 const hash = (s) => {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
@@ -172,7 +179,7 @@ const browserStore = () => {
 
 export class Catalog {
   constructor(key, { country = 'us', fetcher, storage, now } = {}) {
-    this.key = String(key || '').trim();
+    this.key = cleanKey(key);
     this.country = country;
     this._fetch = fetcher || ((...a) => fetch(...a));
     this._store = storage === undefined ? browserStore() : storage;
@@ -215,8 +222,11 @@ export class Catalog {
     let res;
     try {
       res = await this._fetch(url, { headers });
-    } catch (_) {
-      throw new CatalogError('net', SAY.net);
+    } catch (e) {
+      /* The browser's own words go along, so a report of this message says what really stopped it. */
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const why = offline ? 'This device is offline.' : e && e.message ? `The browser said: ${String(e.message).slice(0, 140)}.` : '';
+      throw new CatalogError('net', `${SAY.net}${why ? ` ${why}` : ''}`);
     }
     if (res.status === 401 || res.status === 403) throw new CatalogError('key', SAY.key);
     if (res.status === 429) throw new CatalogError('limit', SAY.limit);

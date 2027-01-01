@@ -3,7 +3,7 @@ import { TcBase } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
-import { Catalog, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money } from './catalog.js';
+import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money } from './catalog.js';
 import { watchCss } from './watch-css.js';
 import { SCENE_TEXT, SCRIPT_ID, hasScript } from './parts.js';
 import { sceneVars } from './settings-model.js';
@@ -119,7 +119,7 @@ class TheaterWatchCard extends TcBase {
     return this._saveData({ settings: { watch: { ...saved, ...patch } } });
   }
   async _saveKey() {
-    const key = this._keyDraft.trim();
+    const key = cleanKey(this._keyDraft);
     if (key.length < 8) return this._say('That does not look like a whole key');
     if (await this._saveWatch({ key })) this._say('Key saved. Loading movies.');
     this._keyDraft = '';
