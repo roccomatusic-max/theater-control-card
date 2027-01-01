@@ -7,8 +7,33 @@ const API = 'https://api.themoviedb.org/3';
 const STORE = 'tcc:people:';
 const WEEK = 7 * 24 * 3600 * 1000;
 const KEEP = 16;
-/* How many movies to bring back for a person. Each one is a lookup in the movie catalog. */
+/* How many movies to bring back for a person, and for a studio or a series. Each one is a lookup in the movie catalog. */
 export const PEOPLE_MOST = 12;
+export const GROUP_MOST = 20;
+/* A person or a series counts only when at least two of their movies have been rated by this many people on TMDB.
+   It keeps out the unknown namesake: somebody really called Harry Potter, or a series nobody has heard of. */
+const KNOWN_VOTES = 300;
+
+/* Words that mean a studio, not a person and not a title. Each is looked up at TMDB by the studio's own name. */
+const STUDIOS = [
+  [/^(marvel|mcu|marvel studios|marvel cinematic universe)$/, 'Marvel', ['Marvel Studios']],
+  [/^(pixar|pixar animation|pixar animation studios)$/, 'Pixar', ['Pixar']],
+  [/^(disney|walt disney|walt disney pictures)$/, 'Disney', ['Walt Disney Pictures', 'Walt Disney Animation Studios']],
+  [/^(dc|dceu|dc comics|dc universe|dc studios)$/, 'DC', ['DC Studios', 'DC Films', 'DC Entertainment']],
+  [/^(dreamworks|dreamworks animation)$/, 'DreamWorks', ['DreamWorks Animation']],
+  [/^(ghibli|studio ghibli)$/, 'Studio Ghibli', ['Studio Ghibli']],
+  [/^(illumination|illumination entertainment)$/, 'Illumination', ['Illumination']],
+  [/^(a24)$/, 'A24', ['A24']],
+  [/^(blumhouse|blumhouse productions)$/, 'Blumhouse', ['Blumhouse Productions']],
+  [/^(lucasfilm)$/, 'Lucasfilm', ['Lucasfilm Ltd.']],
+];
+const plainWords = (query) => squash(query).replace(/\s+(movies?|films?)$/, '');
+/* The studio a search means, if it is one of the well-known ones. */
+export function studioFor(query) {
+  const q = plainWords(query);
+  const hit = STUDIOS.find(([re]) => re.test(q));
+  return hit ? { label: `${hit[1]} movies`, names: hit[2] } : null;
+}
 
 export class PeopleError extends Error {
   constructor(code, message) {
@@ -38,8 +63,8 @@ const browserStore = () => {
 const squash = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /* Which of TMDB's answers, if any, is the person meant. A full name has to be close. One word alone ("hanks")
-   has to open one of the person's names, and the person has to be well known, so that an ordinary word such
-   as "dark" does not turn into somebody's name. */
+   has to be one of the person's names. Whether one word really is a name, and not a word from a title that
+   somebody also happens to be called, is judged afterwards by nameBlocked. */
 export function pickPerson(query, results) {
   const words = squash(query).split(' ').filter(Boolean);
   if (!words.length) return null;
@@ -51,7 +76,9 @@ export function pickPerson(query, results) {
     const score = matchScore(query, p.name);
     const fame = Number(p.popularity) || 0;
     const known = Array.isArray(p.known_for) ? p.known_for.length : 0;
-    if (words.length === 1 ? score < 0.9 || words[0].length < 4 || (fame < 2 && known < 2) : score < 0.82) return;
+    /* One word has to be one of the person's names, whole: "hanks", not "han". */
+    const whole = squash(p.name).split(' ').includes(words[0]);
+    if (words.length === 1 ? !whole || words[0].length < 4 || (fame < 2 && known < 2) : score < 0.82) return;
     /* TMDB lists the best known first, so an earlier place breaks a tie. */
     const order = score * 100 - i * 1.5 + Math.min(fame, 20) * 0.2;
     if (!best || order > best.order) best = { id: p.id, name: p.name, job, score, order };
@@ -70,14 +97,52 @@ export function pickFilms(person, credits, now = Date.now(), most = PEOPLE_MOST)
     list = person.job === 'director' ? cast : directed;
     job = person.job === 'director' ? 'cast' : 'director';
   }
-  const seen = new Set();
-  const films = list
-    .filter((c) => c && c.id && c.title && !c.adult && !c.video && c.release_date && c.release_date <= today && !seen.has(c.id) && seen.add(c.id))
-    .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0) || (b.popularity || 0) - (a.popularity || 0))
-    .slice(0, most)
-    .map((c) => ({ tmdb: c.id, title: c.title, year: Number(String(c.release_date).slice(0, 4)) || 0 }));
-  return { job, films };
+  const sorted = released(list, today).sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0) || (b.popularity || 0) - (a.popularity || 0));
+  return { job, known: wellKnown(sorted), films: sorted.slice(0, most).map(film) };
 }
+const released = (list, today) => {
+  const seen = new Set();
+  return (list || []).filter((c) => c && c.id && c.title && !c.adult && !c.video && c.release_date && c.release_date <= today && !seen.has(c.id) && seen.add(c.id));
+};
+const film = (c) => ({ tmdb: c.id, title: c.title, year: Number(String(c.release_date).slice(0, 4)) || 0 });
+const wellKnown = (list) => list.filter((c) => (c.vote_count || 0) >= KNOWN_VOTES).length >= 2;
+
+/* Which of TMDB's movie series a search names: "star wars" is the Star Wars Collection. The name has to be the search, or start with it. */
+export function pickSeries(query, results) {
+  const q = plainWords(query);
+  if (q.length < 4) return null;
+  let best = null;
+  (results || []).slice(0, 10).forEach((c, i) => {
+    if (!c || !c.id || !c.name || c.adult) return;
+    const score = matchScore(q, String(c.name).replace(/\s+collection$/i, ''));
+    if (score < 0.95) return;
+    const order = score * 100 - i;
+    if (!best || order > best.order) best = { id: c.id, name: c.name, order };
+  });
+  return best ? { id: best.id, name: best.name } : null;
+}
+/* A series in the order it came out. */
+export function seriesFilms(collection, now = Date.now(), most = GROUP_MOST) {
+  const list = released(collection && collection.parts, new Date(now).toISOString().slice(0, 10)).sort((a, b) => (a.release_date < b.release_date ? -1 : 1));
+  return { known: wellKnown(list), films: list.slice(0, most).map(film) };
+}
+
+const isDoc = (m) => (m.genres || []).some((g) => /documentary/i.test(g));
+/* One word that is also somebody's name: "marvel" is Elizabeth Marvel's surname, but nobody typing it means her.
+   It counts as a name only when no movie has the word in its title, apart from documentaries and titles that
+   spell out the person's whole name. So "hanks" still finds Tom Hanks, and "marvel", "stone" or "king" do not
+   turn into a person; those take the full name. */
+export function nameBlocked(query, person, ranked) {
+  const words = squash(query).split(' ').filter(Boolean);
+  if (words.length !== 1) return false;
+  const full = squash(person.name);
+  return (ranked || []).some(({ m }) => {
+    const t = squash(m.title);
+    return !isDoc(m) && !t.includes(full) && t.split(' ').some((w) => w.startsWith(words[0]));
+  });
+}
+/* A name typed in full puts the person first, unless a movie is called that too. */
+export const nameLeads = (person, ranked) => person.score >= 0.95 && !(ranked || []).some(({ m, score }) => score >= 0.95 && !isDoc(m));
 
 export const peopleLabel = (p) => (p.job === 'director' ? `Directed by ${p.name}` : `With ${p.name}`);
 
@@ -93,12 +158,47 @@ export class People {
     return !!this.key;
   }
 
-  /* The person a search means and their best-known movies, or null when the words are not a name. */
+  /* What a search names, if anything: a studio, a series of movies, or a person, with the movies that go with it.
+     null when the words are none of these. */
   async lookup(query) {
     const q = squash(query);
-    if (!this.on || q.length < 4) return null;
+    const studio = studioFor(query);
+    if (!this.on || (!studio && q.length < 4)) return null;
     const hit = this._read(q);
     if (hit !== undefined) return hit;
+    let out = null;
+    if (studio) out = await this._studio(studio);
+    else {
+      const [series, person] = await Promise.all([this._series(query), this._person(query, q)]);
+      out = series || person;
+    }
+    this._write(q, out);
+    return out;
+  }
+
+  async _studio(studio) {
+    const ids = [];
+    for (const name of studio.names) {
+      const list = (await this._get('/search/company', { query: name })).results || [];
+      const want = squash(name);
+      const hit = list.find((c) => squash(c.name) === want) || list.find((c) => squash(c.name).startsWith(want));
+      if (hit) ids.push(hit.id);
+    }
+    if (!ids.length) return null;
+    const today = new Date(this._now()).toISOString().slice(0, 10);
+    const r = await this._get('/discover/movie', { with_companies: ids.join('|'), sort_by: 'vote_count.desc', include_adult: 'false', include_video: 'false', 'primary_release_date.lte': today });
+    const films = released(r.results, today).slice(0, GROUP_MOST).map(film);
+    return films.length ? { kind: 'studio', label: studio.label, films } : null;
+  }
+
+  async _series(query) {
+    const pick = pickSeries(query, (await this._get('/search/collection', { query: squash(query).replace(/\s+(movies?|films?)$/, ''), include_adult: 'false' })).results);
+    if (!pick) return null;
+    const { known, films } = seriesFilms(await this._get(`/collection/${pick.id}`, {}), this._now());
+    return known && films.length ? { kind: 'series', label: /collection$/i.test(pick.name) ? `The ${pick.name.replace(/^the\s+/i, '')}` : pick.name, films } : null;
+  }
+
+  async _person(query, q) {
     const ask = async (words) => pickPerson(query, (await this._get('/search/person', { query: words, include_adult: 'false' })).results);
     let person = await ask(q);
     if (!person && q.includes(' ')) {
@@ -113,13 +213,9 @@ export class People {
         if (person) break;
       }
     }
-    let out = null;
-    if (person) {
-      const { job, films } = pickFilms(person, await this._get(`/person/${person.id}/movie_credits`, {}), this._now());
-      if (films.length) out = { person: { ...person, job }, label: peopleLabel({ ...person, job }), films };
-    }
-    this._write(q, out);
-    return out;
+    if (!person) return null;
+    const { job, known, films } = pickFilms(person, await this._get(`/person/${person.id}/movie_credits`, {}), this._now());
+    return known && films.length ? { kind: 'person', person: { ...person, job }, label: peopleLabel({ ...person, job }), films } : null;
   }
 
   /* For the Check button in Settings. */

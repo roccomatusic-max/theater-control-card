@@ -549,9 +549,33 @@ export function rankTitles(query, movies, watch, floor = 0.5) {
     if (score < floor) return;
     const p = plan(m, watch);
     const reach = p.own || p.pick ? 2 : p.rent || p.buy ? 1 : 0;
-    out.push({ m, score, order: score * 1000 + (m.rating || 0) * 1.2 + reach * 10 + (m.poster ? 6 : 0) });
+    out.push({ m, score, reach, literal: literal(query, m.title), order: score * 1000 + (m.rating || 0) * 1.2 + reach * 10 + (m.poster ? 6 : 0) });
   });
   return out.sort((a, b) => b.order - a.order);
+}
+
+/* Does the title really have the words in it, each at the start of one of its words? "marvel" is in Captain Marvel
+   and The Marvels, and only resembles Marley & Me. */
+function literal(query, title) {
+  const q = titleKey(query).split(' ').filter(Boolean);
+  const t = titleKey(title).split(' ').filter(Boolean);
+  if (!q.length || !t.length) return false;
+  return q.every((w) => t.some((x) => x.startsWith(w))) || t.join('').startsWith(q.join(''));
+}
+
+/* What is worth showing from a ranked list. Once some title really has the words in it, look-alikes that only
+   resemble them are dropped: "marvel" shows Captain Marvel, not Marley & Me. (A misspelling has no such title, so
+   its best guesses all stay.) A movie that cannot be watched on anything you have is shown only when it is the very
+   title that was typed, and then after the ones you can watch unless it is a well-liked movie; at most four of them. */
+export function tidy(ranked) {
+  const list = ranked || [];
+  if (!list.length) return list;
+  const best = Math.max(...list.map((r) => r.score));
+  /* Among guesses, the ones far behind the best guess are not worth showing either. */
+  const close = list.some((r) => r.literal) ? list.filter((r) => r.literal || r.score >= 0.95) : list.filter((r) => r.score >= best - 0.2);
+  const can = close.filter((r) => r.reach > 0 || (r.score >= 0.98 && (r.m.rating || 0) >= 70));
+  const cannot = close.filter((r) => r.reach === 0 && r.score >= 0.98 && (r.m.rating || 0) < 70).slice(0, 4);
+  return can.length || cannot.length ? [...can, ...cannot] : close;
 }
 
 /* How close a title has to be before it is shown. When the words plainly describe a kind of movie ("scary 80s"),

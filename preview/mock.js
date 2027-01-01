@@ -311,6 +311,8 @@
     { id: 702, name: 'Theo Baptiste', known_for_department: 'Acting', popularity: 21, films: [1, 4, 13, 22, 31, 43] },
     { id: 703, name: 'June Okafor', known_for_department: 'Directing', popularity: 9, films: [7, 12, 25, 36] },
     { id: 704, name: 'Mara Ellis', known_for_department: 'Acting', popularity: 0.4, films: [2] },
+    { id: 705, name: 'Ada Kingdom', known_for_department: 'Acting', popularity: 30, films: [3, 10, 20, 28] },
+    { id: 706, name: 'Small Hours', known_for_department: 'Acting', popularity: 0.1, films: [6, 7], votes: 4 },
   ];
   const DEMO_SHOWS = DEMO_FILMS.map(([title, year, minutes, genres, where, rent, buy], i) => {
     const id = uuid(i);
@@ -340,18 +342,27 @@
       const auth = ((init && init.headers) || {}).Authorization || '';
       const tkey = auth.replace(/^Bearer /, '') || tq.api_key || '';
       window.__mock.peopleCalls = (window.__mock.peopleCalls || 0) + 1;
+      (window.__mock.peopleUrls = window.__mock.peopleUrls || []).push(decodeURIComponent(String(url)));
       const reply = (status, body) => new Promise((ok) => setTimeout(() => ok({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) }), 120));
       if (window.__mock.peopleDown) return Promise.reject(new TypeError('Failed to fetch'));
       if (!tkey || tkey.startsWith('bad')) return reply(401, { status_code: 7, status_message: 'Invalid API key: You must be granted a valid key.', success: false });
       if (tm[1] === '/search/person') {
         const want = String(tq.query || '').toLowerCase().split(/\s+/).filter(Boolean);
-        return reply(200, { page: 1, results: DEMO_PEOPLE.filter((p) => want.every((w) => p.name.toLowerCase().split(' ').some((n) => n.startsWith(w)))).map(({ films, ...p }) => ({ ...p, adult: false, known_for: films.slice(0, 3).map((i) => ({ id: 5000 + i, title: DEMO_FILMS[i][0], media_type: 'movie' })) })) });
+        return reply(200, { page: 1, results: DEMO_PEOPLE.filter((p) => want.every((w) => p.name.toLowerCase().split(' ').some((n) => n.startsWith(w)))).map(({ films, votes, ...p }) => ({ ...p, adult: false, known_for: films.slice(0, 3).map((i) => ({ id: 5000 + i, title: DEMO_FILMS[i][0], media_type: 'movie' })) })) });
       }
+      const credit0 = (i, n) => ({ id: 5000 + i, title: DEMO_FILMS[i][0], release_date: `${DEMO_FILMS[i][1]}-03-0${(n % 9) + 1}`, vote_count: 9000 - n * 600, popularity: 40 - n, adult: false, video: false });
+      /* Studios: whatever studio is asked for exists, and they all made the same made-up movies. */
+      if (tm[1] === '/search/company') return reply(200, { page: 1, results: [{ id: 899, name: 'Some Other Studio' }, { id: 800 + String(tq.query || '').length, name: String(tq.query || ''), origin_country: 'US' }] });
+      if (tm[1] === '/discover/movie') return reply(200, { page: 1, results: tq.with_companies ? [2, 8, 15, 17, 21, 26, 30, 40].map(credit0) : [] });
+      /* One made-up series. */
+      if (tm[1] === '/search/collection') return reply(200, { page: 1, results: /^night f/i.test(tq.query || '') ? [{ id: 901, name: 'Night Ferry Collection' }, { id: 902, name: 'Night Ferry Fan Films Collection' }] : /^glass/i.test(tq.query || '') ? [{ id: 903, name: 'Glass Collection' }] : [] });
+      if (tm[1] === '/collection/901') return reply(200, { id: 901, name: 'Night Ferry Collection', parts: [credit0(34, 0), credit0(27, 1), credit0(41, 2), { id: 999998, title: 'Night Ferry 4', release_date: '2099-05-05', vote_count: 0 }] });
+      if (tm[1] === '/collection/903') return reply(200, { id: 903, name: 'Glass Collection', parts: [{ ...credit0(5, 0), vote_count: 12 }, { ...credit0(6, 1), vote_count: 3 }] });
       const pc = tm[1].match(/^\/person\/(\d+)\/movie_credits$/);
       if (pc) {
         const p = DEMO_PEOPLE.find((x) => String(x.id) === pc[1]);
         if (!p) return reply(404, { success: false });
-        const credit = (i, n) => ({ id: 5000 + i, title: DEMO_FILMS[i][0], release_date: `${DEMO_FILMS[i][1]}-03-0${(n % 9) + 1}`, vote_count: 9000 - n * 600, popularity: 40 - n, adult: false, video: false });
+        const credit = (i, n) => ({ ...credit0(i, n), ...(p.votes ? { vote_count: p.votes } : {}) });
         const list = p.films.map(credit);
         return reply(200, p.known_for_department === 'Directing'
           ? { id: p.id, cast: [], crew: [...list.map((c) => ({ ...c, job: 'Director', department: 'Directing' })), { ...credit(3, 0), job: 'Producer', department: 'Production' }] }

@@ -3,8 +3,8 @@ import { TcBase } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
-import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money, toggleOwned, rankTitles, shorten, readIntent, titleFloor, worthRetry } from './catalog.js';
-import { People, PeopleError, PEOPLE_MOST } from './people.js';
+import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money, toggleOwned, rankTitles, tidy, shorten, readIntent, titleFloor, worthRetry } from './catalog.js';
+import { People, PeopleError, PEOPLE_MOST, GROUP_MOST, studioFor, nameBlocked, nameLeads } from './people.js';
 import { watchCss } from './watch-css.js';
 import { SCENE_TEXT, SCRIPT_ID, hasScript } from './parts.js';
 import { sceneVars } from './settings-model.js';
@@ -130,16 +130,23 @@ class TheaterWatchCard extends TcBase {
     this._err = null;
     if (q.length < 2 || !this._cat) {
       if (this._nameDone) this._nameDone(false);
+      if (this._titlesDone) this._titlesDone([]);
       this._found = null;
       this._busy = false;
       if (!this._movies) this._load(true);
       return;
     }
-    const top = rankTitles(q, this._cat.known(), this._stg.watch, Math.max(0.6, titleFloor(readIntent(q)))).slice(0, 40).map((r) => r.m);
-    const names = !!this._ppl && this._ppl.on && q.length >= 4;
+    const intent = readIntent(q);
+    const top = tidy(rankTitles(q, this._cat.known(), this._stg.watch, Math.max(0.6, titleFloor(intent)))).slice(0, 40).map((r) => r.m);
+    /* A studio, a series or a person is looked for when the words could be one: a known studio, or words that do
+       not already describe a kind of movie ("scary 80s" is never somebody's name). */
+    const names = !!this._ppl && this._ppl.on && (!!studioFor(q) || (q.length >= 4 && (!intent || intent.plain)));
     /* The title search waits on this before it spends lookups repairing a "misspelling" that is really somebody's name. */
     if (this._nameDone) this._nameDone(false);
     this._isName = names ? new Promise((done) => (this._nameDone = done)) : Promise.resolve(false);
+    /* And the name search waits on the titles, which decide whether one word is a name at all. */
+    if (this._titlesDone) this._titlesDone([]);
+    this._titles = new Promise((done) => (this._titlesDone = done));
     this._found = { q, top, best: 0, about: [], label: '', who: null, cast: [], pnote: '', t: true, a: true, p: names };
     this._qTimer = setTimeout(() => this._find(q), 250);
     this._aTimer = setTimeout(() => {
@@ -153,9 +160,11 @@ class TheaterWatchCard extends TcBase {
     const ask = this._ask;
     const W = this._stg.watch;
     const intent = readIntent(q);
+    const titles = this._titlesDone;
+    let ranked = [];
     const show = (extra) => {
       if (ask !== this._ask) return -1;
-      const ranked = rankTitles(q, [...extra, ...this._cat.known()], W, titleFloor(intent)).slice(0, 40);
+      ranked = tidy(rankTitles(q, [...extra, ...this._cat.known()], W, titleFloor(intent))).slice(0, 40);
       const best = ranked[0] ? ranked[0].score : 0;
       this._found = { ...this._found, top: ranked.map((r) => r.m), best };
       return best;
@@ -163,6 +172,7 @@ class TheaterWatchCard extends TcBase {
     try {
       const first = (await this._cat.search(q)).movies;
       const best = show(first);
+      titles(ranked);
       if (best < 0) return;
       /* Nothing close: most likely a slip of the fingers. Ask again with the words cut short, then let the matching sort it out. */
       if (best < 0.8 && worthRetry(intent) && !(await this._isName) && ask === this._ask) {
@@ -170,6 +180,7 @@ class TheaterWatchCard extends TcBase {
         if (show([...first, ...more.flat()]) < 0) return;
       }
     } catch (e) {
+      titles(ranked);
       if (ask !== this._ask) return;
       this._err = { code: e.code || 'api', text: e.message || 'The movie catalog did not answer.' };
     }
@@ -188,18 +199,29 @@ class TheaterWatchCard extends TcBase {
     }
     if (ask === this._ask) this._found = { ...this._found, about, label: about.length ? intent.label : '', a: false };
   }
-  /* A name in the search box: TMDB says whose it is and which movies they are known for, and the catalog says where those play. */
+  /* Words that name a studio, a series or a person: TMDB says which, and which movies go with it, and the catalog
+     says where those play. */
   async _findPeople(q) {
     const ask = this._ask;
     const mine = () => ask === this._ask;
     const done = this._nameDone;
+    const titles = this._titles;
     try {
-      const hit = await this._ppl.lookup(q);
+      let hit = await this._ppl.lookup(q);
+      let lead = false;
+      if (hit && hit.kind === 'person') {
+        const ranked = await titles;
+        if (nameBlocked(q, hit.person, ranked)) hit = null;
+        else lead = nameLeads(hit.person, ranked);
+      }
       done(!!hit);
       if (!mine()) return;
       if (hit) {
-        this._found = { ...this._found, who: { label: hit.label, score: hit.person.score } };
-        const ids = hit.films.slice(0, PEOPLE_MOST).map((f) => f.tmdb);
+        /* With a person's name typed in full, titles that only resemble the name are left out. */
+        const top = lead ? (await titles).filter((r) => r.literal || r.score >= 0.85).map((r) => r.m) : this._found.top;
+        if (!mine()) return;
+        this._found = { ...this._found, top, who: { label: hit.label, kind: hit.kind, lead } };
+        const ids = hit.films.slice(0, hit.kind === 'person' ? PEOPLE_MOST : GROUP_MOST).map((f) => f.tmdb);
         const cast = await this._cat.byTmdb(ids, (part) => mine() && (this._found = { ...this._found, cast: part }));
         if (mine()) this._found = { ...this._found, cast };
       }
@@ -422,14 +444,14 @@ class TheaterWatchCard extends TcBase {
     const searching = !!F;
     /* A name typed in full puts that person's movies first; otherwise titles lead and the other groups follow. */
     const who = F && F.who && F.cast.length ? F.who : null;
-    const lead = !!who && who.score >= 0.95 && F.best < 1;
+    const lead = !!who && who.lead;
     const shown = new Set();
     const fresh = (ms) => ms.filter((m) => !shown.has(m.id) && shown.add(m.id));
     const cast0 = who && lead ? fresh(F.cast) : [];
     const list = fresh(F ? F.top : this._movies || []);
     const cast = who && !lead ? fresh(F.cast) : cast0;
-    /* Once a name is recognised, movies that merely mention it are noise. */
-    const about = F && !(who && F.label.startsWith('About')) ? fresh(F.about) : [];
+    /* Once a name is recognised, movies that merely mention it are noise; and a studio is not a kind of movie. */
+    const about = F && !(who && (who.kind === 'studio' || F.label.startsWith('About'))) ? fresh(F.about) : [];
     const waiting = F ? F.t || F.a || F.p : this._busy;
     const any = list.length || about.length || cast.length;
     const group = (label, ms) => (ms.length ? html`<p class="grp">${label}</p>${ms.map((m) => this._renderPoster(m))}` : nothing);
