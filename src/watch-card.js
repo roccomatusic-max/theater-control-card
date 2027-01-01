@@ -121,8 +121,10 @@ class TheaterWatchCard extends TcBase {
   async _saveKey() {
     const key = cleanKey(this._keyDraft);
     if (key.length < 8) return this._say('That does not look like a whole key');
-    if (await this._saveWatch({ key })) this._say('Key saved. Loading movies.');
+    const same = key === this._stg.watch.key;
+    if (await this._saveWatch({ key })) this._say(same ? 'That is the key already saved. Trying it again.' : 'Key saved. Loading movies.');
     this._keyDraft = '';
+    if (same) this._load(true);
   }
 
   /* ---------- watching ---------- */
@@ -326,6 +328,12 @@ class TheaterWatchCard extends TcBase {
         ${GENRES.map(([id, name]) => html`<button class="pill ${!searching && this._genre === id ? 'on' : ''}" aria-pressed=${!searching && this._genre === id} ?disabled=${searching} @click=${() => this._filter({ _genre: id })}>${name}</button>`)}
       </div>
       ${this._err ? html`<div class="note" role="alert"><span>${this._err.text}</span><button class="val" @click=${() => this._load(true)}>Try again</button></div>` : nothing}
+      ${this._err && this._err.code === 'key'
+        ? html`<div class="keyrow again">
+            <input class="field" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Catalog key" placeholder="Or paste the key again here" .value=${this._keyDraft} @input=${(e) => (this._keyDraft = e.target.value)} />
+            <button class="cta" ?disabled=${!this._keyDraft.trim()} @click=${() => this._saveKey()}>Save</button>
+          </div>`
+        : nothing}
       <div class="wall" aria-busy=${this._busy}>
         ${!list.length && this._busy ? Array.from({ length: 14 }, () => html`<div class="pc ghost"></div>`) : nothing}
         ${!list.length && !this._busy && !this._err

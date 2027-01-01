@@ -319,6 +319,10 @@ export const watchCss = css`
     gap: 10px;
     align-items: center;
   }
+  .keyrow.again {
+    flex: none;
+    max-width: 640px;
+  }
   .keyrow .field {
     flex: 1;
     min-height: 54px;

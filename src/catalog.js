@@ -148,7 +148,7 @@ export class CatalogError extends Error {
   }
 }
 const SAY = {
-  key: 'The catalog did not accept the key. Check it under Settings, Watch.',
+  key: 'The catalog did not accept the key. Copy the whole key and paste it again.',
   limit: "Today's free lookups are used up. Movies already loaded still work, and the rest come back tomorrow.",
   net: 'The movie catalog could not be reached. Check the internet connection, and any content blocker in this browser, then try again.',
   api: 'The movie catalog answered with an error.',

@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.21.2', 'Watch: the key box in Settings cut a catalog key off at 40 characters, so a longer key was turned down. It takes the whole key now, and when a key is turned down the Watch tab offers a box to paste it again.'],
   ['1.21.1', 'Watch: a catalog key pasted with a stray space, line break, quote or hidden character now works, where before the wall said the catalog could not be reached. When a lookup does fail, the message says why.'],
   ['1.21', 'A Watch tab: one wall of movies from Apple TV+, Disney+, Hulu and Peacock, with a tag on each poster for the service that includes it, or the price to rent it on Apple TV. Watch opens the movie on the Apple TV in a service you already pay for, and the iPad becomes the remote. Nothing is ever rented or bought from the panel. Set it up under Settings, Watch.'],
   ['1.20', 'A clearer look on every tab. Theater: the running scene says On now, a starting scene shows each step as it finishes, the poster is bigger with the controls beside it, and the small room plan is crisp. Lighting: Looks, Levels and Color are three sections, you can tap or drag across lights on the plan and set them together, and phones get the plan as a slim strip. Basement: bigger music artwork, and rooms that are off fold to one line. Small text is larger and brighter throughout.'],

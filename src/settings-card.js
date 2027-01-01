@@ -12,7 +12,7 @@ import { installWatch } from './settings-watch.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.21.1';
+const VERSION = '1.21.2';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -193,8 +193,8 @@ class TheaterSettingsCard extends TcBase {
     const s = this._st(id);
     return s ? s.attributes.friendly_name || id : id || 'Not set';
   }
-  _askText(title, value, onDone, placeholder = '') {
-    this._sheet = { type: 'text', title, value, onDone, placeholder };
+  _askText(title, value, onDone, placeholder = '', max = 40) {
+    this._sheet = { type: 'text', title, value, onDone, placeholder, max };
   }
   _confirm(title, text, yes, onYes) {
     this._sheet = { type: 'confirm', title, text, yes, onYes };
@@ -941,7 +941,7 @@ class TheaterSettingsCard extends TcBase {
       };
       return wrap(sh.title, html`<p class="sheet-title">${sh.title}</p>
         <label class="sub" for="settext">${sh.title}</label>
-        <input id="settext" class="field" style="margin-top:6px" maxlength="40" placeholder=${sh.placeholder} .value=${sh.value} @input=${(e) => (sh.value = e.target.value)} @keydown=${(e) => e.key === 'Enter' && ok()} />
+        <input id="settext" class="field" style="margin-top:6px" maxlength=${sh.max || 40} placeholder=${sh.placeholder} .value=${sh.value} @input=${(e) => (sh.value = e.target.value)} @keydown=${(e) => e.key === 'Enter' && ok()} />
         <div class="btnrow"><button class="key" @click=${close}>Cancel</button><button class="key go" @click=${ok}>Done</button></div>`);
     }
     if (sh.type === 'confirm') {
