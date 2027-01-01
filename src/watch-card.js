@@ -312,15 +312,26 @@ class TheaterWatchCard extends TcBase {
       run.scene = sc.name;
       sc.run();
     }
-    const s = this._st(P);
-    if (s && ASLEEP.includes(s.state)) {
+    const asleep = () => {
+      const now = this._st(P);
+      return !now || ASLEEP.includes(now.state) || GONE.includes(now.state);
+    };
+    const say = (note) => {
+      run.note = note;
+      this.requestUpdate();
+    };
+    let woke = false;
+    if (asleep()) {
+      woke = true;
       this._call('media_player', 'turn_on', { entity_id: P });
-      for (let i = 0; i < 24 && same(); i++) {
-        await wait(500);
-        const now = this._st(P);
-        if (now && !ASLEEP.includes(now.state) && !GONE.includes(now.state)) break;
+      for (let i = 0; i < 30 && same() && asleep(); i++) await wait(500);
+      if (!same()) return;
+      if (asleep()) {
+        this._run = { ...run, sent: true, t: Date.now(), fail: 'It is still asleep', where: 'wake' };
+        return;
       }
-      await wait(1200);
+      /* Awake in name only: the Apple TV refuses links for the first few seconds. */
+      await wait(2500);
     }
     if (!same()) return;
     /* Put the receiver on the Apple TV's input, unless a scene is doing that already. */
@@ -329,14 +340,54 @@ class TheaterWatchCard extends TcBase {
     const input = st.devices.mainSource;
     if (!run.scene && input && this._isOn(rs) && rs.attributes.source !== input) this._call('media_player', 'select_source', { entity_id: R, source: input });
 
+    const apps = () => (this._st(P) || { attributes: {} }).attributes.source_list || [];
+    /* The Apple TV lists its apps. When that list is there and the app is not on it, the app is not installed. */
+    const missing = () => apps().length > 0 && !appFor(run.service, apps());
+    const openApp = () => {
+      const app = appFor(run.service, apps());
+      return app ? this._try('media_player', 'select_source', { entity_id: P, source: app }) : Promise.resolve(`${run.name} is not in the Apple TV's list of apps`);
+    };
     let fail = '';
-    if (url) fail = await this._try('media_player', 'play_media', { entity_id: P, media_content_type: 'url', media_content_id: url });
-    else {
-      const app = appFor(run.service, (this._st(P) || { attributes: {} }).attributes.source_list);
-      fail = app ? await this._try('media_player', 'select_source', { entity_id: P, source: app }) : `${run.name} is not in the Apple TV's list of apps`;
+    let where = '';
+    let opened = !url;
+    let refused = '';
+    if (url) {
+      const send = () => this._try('media_player', 'play_media', { entity_id: P, media_content_type: 'url', media_content_id: url });
+      fail = await send();
+      /* The Apple TV turns a link down while it is still waking ("Open URL failed"), and takes the same link a moment
+         later. So it is offered again a few times before anything else is tried. */
+      for (const ms of woke ? [2000, 3000, 4000] : [2000, 3000]) {
+        if (!fail || !same() || missing()) break;
+        say('The Apple TV is not ready yet. Trying again.');
+        await wait(ms);
+        if (same()) fail = await send();
+      }
+      if (!same()) return;
+      if (fail && !missing()) {
+        /* Still refused. Opening the app by name is a different request, and once the app is up the link gets one last try. */
+        refused = fail;
+        say(`The Apple TV would not take the link. Opening ${run.name} instead.`);
+        const appFail = await openApp();
+        if (!same()) return;
+        if (appFail) {
+          fail = appFail;
+          where = 'app';
+        } else {
+          await wait(3500);
+          if (!same()) return;
+          fail = await send();
+          if (fail) {
+            fail = '';
+            opened = true;
+          } else refused = '';
+        }
+      } else if (fail) where = 'link';
+    } else {
+      fail = await openApp();
+      if (fail) where = 'app';
     }
     if (!same()) return;
-    this._run = { ...run, sent: true, t: Date.now(), fail, opened: !url };
+    this._run = { ...run, note: '', sent: true, t: Date.now(), fail, where, refused, gone: !!fail && missing(), opened };
   }
   _openApp(service) {
     const P = this._stg.entities.player;
@@ -665,23 +716,30 @@ class TheaterWatchCard extends TcBase {
     const step = (ok, text) => html`<li class=${ok ? 'ok' : ''}>${ok ? check : dash}${text}</li>`;
     let hint;
     let actions = nothing;
-    if (run.fail)
-      hint = `The Apple TV would not take it: ${run.fail}.`;
+    const said = (t) => String(t || '').replace(/\.+$/, '');
+    if (run.where === 'wake') hint = 'The Apple TV did not wake up. Wake it with its own remote and tap Try again. If that keeps happening, Home Assistant has lost touch with the Apple TV: look under Settings, Devices & services, Apple TV.';
+    else if (run.gone) hint = `${run.name} is not installed on this Apple TV, so it could not open the movie. Install ${run.name} from the App Store on the Apple TV and sign in, then tap Try again.`;
+    else if (run.fail && run.refused) hint = `The Apple TV is awake, but it refused the link to the movie and would not open ${run.name} either. On the link it said: ${said(run.refused)}. On the app it said: ${said(run.fail)}.`;
+    else if (run.fail) hint = `The Apple TV would not open ${run.name}. What it said: ${said(run.fail)}.`;
+    else if (!run.sent && run.note) hint = run.note;
     else if (!run.sent) hint = run.scene ? `Starting ${run.scene} and waking the Apple TV.` : 'Sending it to the Apple TV.';
     else if (stuck) hint = `${run.name} did not open.`;
     else if (run.paid && inApp) hint = `Confirm ${run.kind === 'buy' ? 'the purchase' : 'the rental'}${run.price ? ` of ${money(run.price)}` : ''} on the TV, with the remote. This panel never pays for anything.`;
     else if (playing) hint = `Playing on ${run.name}.`;
+    else if (inApp && run.opened && run.refused) hint = `${run.name} is open, but the Apple TV refused the link to the movie (it said: ${said(run.refused)}). Go to its search with the arrows, then type the title from here.`;
     else if (inApp && run.opened) hint = `${run.name} is open. Go to its search with the arrows, then type the title from here.`;
     else if (inApp) hint = `If ${run.name} is showing the movie's page, press Play. If it is not, open its search with the arrows and type the title from here.`;
     else hint = `Opening ${run.name}.`;
 
-    if (run.sent && !run.paid && (stuck || (inApp && !playing))) {
-      const tryTv = run.tv && run.how !== 'tv' && run.from !== 'apple' && !SERVICES[run.from].apart;
+    if (run.sent && (run.fail || (!run.paid && (stuck || (inApp && !playing))))) {
+      const free = !run.paid;
+      const tryTv = free && run.where !== 'wake' && run.tv && run.how !== 'tv' && run.from !== 'apple' && !SERVICES[run.from].apart;
       actions = html`<div class="wacts">
-        ${inApp && !run.opened && canRemote ? html`<button class="watch" @click=${() => this._remote('select')}>${icons.play(22)}Press Play</button>` : nothing}
-        ${stuck ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, false, 'open')}>Open ${SERVICES[run.from].name}</button>` : nothing}
+        ${free && inApp && !run.opened && canRemote ? html`<button class="watch" @click=${() => this._remote('select')}>${icons.play(22)}Press Play</button>` : nothing}
+        ${run.fail ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, run.paid, run.paid ? undefined : run.how)}>Try again</button>` : nothing}
+        ${free && stuck && !run.fail ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, false, 'open')}>Open ${SERVICES[run.from].name}</button>` : nothing}
         ${tryTv ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, false, 'tv')}>Open in the ${STORE_NAME} app</button>` : nothing}
-        ${this._canType() && inApp ? html`<button class="key" @click=${() => this._type(run.title, true)}>Type the title into search</button>` : nothing}
+        ${free && this._canType() && inApp ? html`<button class="key" @click=${() => this._type(run.title, true)}>Type the title into search</button>` : nothing}
       </div>`;
     }
     return html`<div class="run2">

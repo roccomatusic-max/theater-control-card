@@ -29,10 +29,13 @@ export function installWatch(C) {
       next.splice(i - 1, 0, s);
       set('services')(next);
     };
+    /* The Apple TV lists its apps, so a service switched on here without its app there can be pointed out. */
+    const apps = ((this._st(this.d.entities.player) || { attributes: {} }).attributes.source_list || []);
+    const absent = (s) => apps.length > 0 && !appFor(s, apps);
     const service = (s, i) =>
       this._row(
         SERVICES[s].name,
-        i < 0 ? 'Not used' : on.length < 2 ? 'Included movies open here' : `${ORDINAL[i]} choice when a movie is on more than one`,
+        i < 0 ? 'Not used' : absent(s) ? `The ${SERVICES[s].name} app is not installed on the Apple TV. Install it there, or switch this off.` : on.length < 2 ? 'Included movies open here' : `${ORDINAL[i]} choice when a movie is on more than one`,
         html`${i > 0 ? html`<button class="val sq" aria-label=${`Move ${SERVICES[s].name} up`} @click=${() => move(s)}>${icons.up(18)}</button>` : nothing}
           ${this._sw(i >= 0, () => set('services')(i >= 0 ? on.filter((x) => x !== s) : [...on, s]), SERVICES[s].name, 'var(--screen)')}`
       );

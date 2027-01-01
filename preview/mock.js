@@ -269,6 +269,8 @@
         if (service === 'volume_up') set(id, null, { volume_level: Math.min(0.98, (a.volume_level || 0) + 0.005) });
         if (service === 'volume_down') set(id, null, { volume_level: Math.max(0, (a.volume_level || 0) - 0.005) });
         if (service === 'volume_mute') set(id, null, { is_volume_muted: data.is_volume_muted });
+        if (service === 'select_source' && id === ATV && window.__mock.appFails) throw new Error('Command failed: Launch app failed');
+        if (service === 'turn_on' && id === ATV && window.__mock.wontWake) return;
         if (service === 'select_source') set(id, null, id === ATV ? { source: data.source, app_name: data.source, app_id: (WATCH_APPS.find((w) => w[1] === data.source) || [])[2] || 'app.' + data.source, media_title: undefined, entity_picture: undefined } : { source: data.source });
         if (service === 'select_source' && id === ATV && ['off', 'standby', 'playing', 'paused'].includes(S[id].state)) set(id, 'idle');
         if (service === 'play_media' && id === ATV) playMedia(data);
@@ -404,7 +406,13 @@
     const url = String(data.media_content_id || '');
     const app = WATCH_APPS.find(([re]) => re.test(url));
     window.__mock.links = [...(window.__mock.links || []), url];
-    if (!app || window.__mock.linkFails) throw new Error('Could not open that link');
+    /* Like the real Apple TV: a link for an app that is not installed is refused, in these words. */
+    const installed = !app || (S[ATV].attributes.source_list || []).includes(app[1]);
+    /* A just-woken Apple TV refuses the first few links it is sent. */
+    if (window.__mock.linkFailsTimes > 0) { window.__mock.linkFailsTimes--; throw new Error('Command failed: Open URL failed'); }
+    if (window.__mock.linkFails) throw new Error('Command failed: Open URL failed');
+    if (!installed) throw new Error('Command failed: Open URL failed');
+    if (!app) throw new Error('Could not open that link');
     lastLink = Date.now();
     const idm = decodeURIComponent(url).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
     const title = DEMO_LINKS[url] || (idm && DEMO_LINKS[idm[0]]) || 'A movie';
