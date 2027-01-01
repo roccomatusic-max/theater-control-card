@@ -242,6 +242,10 @@ export const watchCss = css`
     background: var(--lamp);
     color: #1c1206;
   }
+  .wt .tag.own {
+    background: var(--screen);
+    color: #0a0a0a;
+  }
   .wt .tag.none {
     background: rgba(12, 12, 12, 0.86);
     color: var(--ink-3);
@@ -427,6 +431,10 @@ export const watchCss = css`
   .wchip.pay {
     background: var(--lamp);
     color: #1c1206;
+  }
+  .wchip.own {
+    background: var(--screen);
+    color: #0a0a0a;
   }
   .wchip.none {
     box-shadow: inset 0 0 0 1px var(--rule-2);

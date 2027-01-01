@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.22', 'Watch: Netflix joins the wall. Switch it on under Settings, Watch. Netflix does not open a movie from a link any more, so Watch opens the Netflix app and the remote types the title into its search for you. Also new: mark movies you own on Apple TV, one at a time on the movie or as a pasted list in Settings. They show as Owned with no price, and Watch opens your copy.'],
   ['1.21.2', 'Watch: the key box in Settings cut a catalog key off at 40 characters, so a longer key was turned down. It takes the whole key now, and when a key is turned down the Watch tab offers a box to paste it again.'],
   ['1.21.1', 'Watch: a catalog key pasted with a stray space, line break, quote or hidden character now works, where before the wall said the catalog could not be reached. When a lookup does fail, the message says why.'],
   ['1.21', 'A Watch tab: one wall of movies from Apple TV+, Disney+, Hulu and Peacock, with a tag on each poster for the service that includes it, or the price to rent it on Apple TV. Watch opens the movie on the Apple TV in a service you already pay for, and the iPad becomes the remote. Nothing is ever rented or bought from the panel. Set it up under Settings, Watch.'],
@@ -40,7 +41,7 @@ const LABELS = {
   'shortcuts.nowPlaying': 'Controls in a notification', 'shortcuts.live': 'Live Activity', 'shortcuts.liveUrl': 'Live Activity link', 'shortcuts.leave': 'Ask before I leave it on', 'shortcuts.people': 'People to ask', 'shortcuts.tags': 'Tap tags', 'shortcuts.button': 'Wall button',
   'devices.mainName': 'Main player name', 'devices.mainSource': 'Main player input', 'devices.players': 'Players', 'devices.extra': 'Added devices', 'devices.tabs': 'Your tabs',
   'health.alert': 'Alert my phone', 'health.wait': 'Wait before alerting',
-  'watch.key': 'Movie catalog key', 'watch.services': 'Your services', 'watch.prices': 'Apple TV prices', 'watch.scene': 'Start a scene with Watch', 'watch.sceneId': 'Scene started with Watch', 'watch.links': 'How apps are handed a movie',
+  'watch.key': 'Movie catalog key', 'watch.services': 'Your services', 'watch.prices': 'Apple TV prices', 'watch.scene': 'Start a scene with Watch', 'watch.sceneId': 'Scene started with Watch', 'watch.links': 'How apps are handed a movie', 'watch.owned': 'Movies you own',
 };
 const SEC_NAME = { movie: 'Movie mode', devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Phones', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health', watch: 'Watch' };
 const SEC_PAGE = { entities: 'devices', lock: 'system' };
@@ -58,7 +59,7 @@ const INDEX = [
   ['Movie mode', 'Cover art, play/pause and power only', 'movie'], ['Movie mode background', 'Black, soft color, blurred art', 'movie'], ['Movie mode power button', 'Tap or hold, and which scene it runs', 'movie'],
   ['Fade to dim red during a movie', 'Dark-room mode', 'display'], ['Title on the home screen', 'Name', 'display'], ['Clock', '12 or 24 hour', 'display'], ['Dim the screens after sunset', '', 'display'], ['Room plan style', 'Rings or dots', 'display'], ['Vibrate on tap', '', 'display'],
   ['Save all settings', 'Backup', 'system'], ['Restore', 'Bring a backup back', 'system'], ['Hold to open Settings', 'Guest lock', 'system'], ['Home Assistant parts', 'Set up, update, repair', 'system'], ['Reset', '', 'system'],
-  ['Movie catalog key', 'Needed for the movie wall on the Watch tab', 'watch'], ['Your services', 'Apple TV+, Disney+, Hulu, Peacock, and which to prefer', 'watch'], ['Apple TV prices', 'Rent and buy cost on a poster', 'watch'], ['Start a scene with Watch', 'Movie Night when you pick a movie', 'watch'], ['How each app is handed a movie', 'Links, when an app will not open the movie', 'watch'], ['Watch tab', 'Add it to the dashboard', 'watch'],
+  ['Movie catalog key', 'Needed for the movie wall on the Watch tab', 'watch'], ['Your services', 'Apple TV+, Disney+, Hulu, Peacock, Netflix, and which to prefer', 'watch'], ['Apple TV prices', 'Rent and buy cost on a poster', 'watch'], ['Start a scene with Watch', 'Movie Night when you pick a movie', 'watch'], ['How each app is handed a movie', 'Links, when an app will not open the movie', 'watch'], ['Movies you own', 'Owned on Apple TV, paste a list', 'watch'], ['Watch tab', 'Add it to the dashboard', 'watch'],
   ['Copy a support snapshot', 'Text to paste when something breaks', 'health'], ['Alert my phone', 'If a part stops answering', 'health'],
 ];
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -146,6 +147,7 @@ export function installMore(C) {
       Object.keys(b).forEach((key) => {
         if (same(a[key], b[key])) return;
         if (key === 'appArt') return;
+        if (sec === 'watch' && key === 'owned') return out.push({ t, sec, key, label: LABELS['watch.owned'], text: `${(b[key] || []).length} marked, was ${(a[key] || []).length}`, old: clone(a[key] ?? []) });
         if (hasIds(a[key]) || hasIds(b[key])) return items(sec, key, a[key] || [], b[key] || []);
         /* The catalog key is a secret of sorts, so the log never spells it out. */
         const quiet = sec === 'watch' && key === 'key';

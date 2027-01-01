@@ -104,7 +104,7 @@
   /* The preview arrives with its demo devices already chosen. Add ?empty to the address to see a brand-new install. */
   const colIds = (p) => [1, 2, 3, 4].map((n) => 'light.theater_ceiling_' + p + n);
   const DEMO = { settings: {
-    ...(location.search.includes('nokey') ? {} : { watch: { key: 'preview-demo-key' } }),
+    ...(location.search.includes('nokey') ? {} : { watch: { key: 'preview-demo-key', services: ['apple', 'disney', 'hulu', 'peacock', 'netflix'] } }),
     entities: { projector: 'media_player.theater_projector', receiver: 'media_player.theater_receiver', player: 'media_player.theater_apple_tv', remote: 'remote.theater_apple_tv', music: 'media_player.basement_music' },
     lighting: { columns: { left: colIds('l'), center: colIds('c'), right: colIds('r') }, wall: ['light.theater_sconces'], entry: ['light.theater_entry_sconces'] },
     basement: { rooms: [
@@ -285,7 +285,7 @@
   }
 
   /* ---------- Watch tab: a made-up movie catalog and an Apple TV that reacts to links ---------- */
-  const WATCH_APPS = [[/tv\.apple\.com/, 'Apple TV', 'com.apple.TVWatchList'], [/disneyplus\.com/, 'Disney+', 'com.disney.disneyplus'], [/hulu/, 'Hulu', 'com.hulu.plus'], [/peacocktv\.com/, 'Peacock', 'com.peacocktv.peacock']];
+  const WATCH_APPS = [[/tv\.apple\.com/, 'Apple TV', 'com.apple.TVWatchList'], [/disneyplus\.com/, 'Disney+', 'com.disney.disneyplus'], [/hulu/, 'Hulu', 'com.hulu.plus'], [/peacocktv\.com/, 'Peacock', 'com.peacocktv.peacock'], [/netflix\.com/, 'Netflix', 'com.netflix.Netflix']];
   const hex = (n, len) => (n * 2654435761 >>> 0).toString(16).padStart(8, '0').repeat(2).slice(0, len);
   const uuid = (i) => `${hex(i + 1, 8)}-${hex(i + 7, 4)}-4${hex(i + 3, 3)}-8${hex(i + 5, 3)}-${hex(i + 11, 12)}`;
   const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -294,14 +294,14 @@
   const DEMO_FILMS = [
     ['Harbor Lights', 2026, 118, 'drama', 'h', 5.99, 19.99], ['The Long Orbit', 2026, 141, 'scifi adventure', '', 19.99, 24.99], ['Paper Lanterns', 2025, 96, 'family animation', 'd', 3.99, 14.99], ['Northbound', 2025, 109, 'thriller', 'p', 5.99, 14.99],
     ['Small Hours', 2026, 102, 'comedy', 'a', 0, 0], ['Glass Kingdom', 2026, 128, 'action adventure', '', 5.99, 19.99], ['Juniper Street', 2024, 94, 'comedy romance', 'hp', 3.99, 9.99], ['The Cartographer', 2025, 133, 'drama history', 'a', 0, 0],
-    ['Moonwake', 2026, 88, 'animation family', 'd', 0, 0], ['Red Clay', 2025, 121, 'crime thriller', 'h', 4.99, 14.99], ['Static', 2026, 99, 'horror', '', 6.99, 19.99], ['Ninth Inning', 2024, 112, 'documentary', 'f', 3.99, 12.99],
-    ['Tidewater', 2025, 107, 'drama romance', 'p', 5.99, 14.99], ['Overclocked', 2026, 124, 'action scifi', 'dh', 5.99, 19.99], ['A Field in Winter', 2023, 116, 'drama war', '', 3.99, 9.99], ['Bramble & Finch', 2026, 91, 'family comedy', 'd', 0, 0],
+    ['Moonwake', 2026, 88, 'animation family', 'd', 0, 0], ['Red Clay', 2025, 121, 'crime thriller', 'hn', 4.99, 14.99], ['Static', 2026, 99, 'horror', '', 6.99, 19.99], ['Ninth Inning', 2024, 112, 'documentary', 'f', 3.99, 12.99],
+    ['Tidewater', 2025, 107, 'drama romance', 'p', 5.99, 14.99], ['Overclocked', 2026, 124, 'action scifi', 'dh', 5.99, 19.99], ['A Field in Winter', 2023, 116, 'drama war', 'n', 3.99, 9.99], ['Bramble & Finch', 2026, 91, 'family comedy', 'd', 0, 0],
     ['The Quiet Mile', 2025, 103, 'thriller mystery', '', 0, 14.99], ['Saltwater Kids', 2024, 97, 'family adventure', 'dp', 3.99, 9.99], ['Last Call at Odessa', 2026, 111, 'comedy drama', 'h', 0, 0], ['Vanta', 2026, 136, 'scifi thriller', 'a', 0, 0],
     ['Copper Canyon', 2025, 119, 'western action', '', 5.99, 14.99], ['Lullaby for Giants', 2026, 101, 'fantasy family', 'd', 5.99, 19.99], ['The Understudy', 2024, 108, 'comedy', 'p', 3.99, 9.99], ['Deep Field', 2025, 92, 'documentary', 'a', 0, 0],
     ['Hollow Pine', 2026, 98, 'horror mystery', 'h', 5.99, 14.99], ['Second Wind', 2024, 113, 'drama', 'f', 3.99, 9.99], ['Kite Season', 2025, 95, 'animation family', '', 4.99, 14.99], ['Night Ferry', 2026, 126, 'crime drama', 'p', 5.99, 19.99],
-    ['Sugar & Smoke', 2025, 104, 'romance comedy', 'h', 3.99, 9.99], ['The Ironworks', 2023, 131, 'history drama', '', 3.99, 0], ['Polar Express Lane', 2026, 87, 'family comedy', 'd', 0, 0], ['Afterimage', 2026, 117, 'scifi mystery', '', 0, 0],
+    ['Sugar & Smoke', 2025, 104, 'romance comedy', 'h', 3.99, 9.99], ['The Ironworks', 2023, 131, 'history drama', '', 3.99, 0], ['Polar Express Lane', 2026, 87, 'family comedy', 'd', 0, 0], ['Afterimage', 2026, 117, 'scifi mystery', 'n', 0, 0],
     ['Wild Rye', 2024, 106, 'drama', 'a', 0, 0], ['Ten Thousand Steps', 2025, 93, 'documentary', 'h', 0, 9.99], ['Breakwater', 2026, 129, 'action thriller', 'p', 6.99, 19.99], ['The Honey Thief', 2025, 99, 'comedy crime', 'dh', 3.99, 12.99],
-    ['Lowlands', 2024, 122, 'war drama', '', 3.99, 9.99], ['Pilot Light', 2026, 90, 'romance', 'a', 0, 0], ['Marrow', 2025, 105, 'horror', 'p', 4.99, 14.99], ['Green Room Blues', 2024, 110, 'music drama', 'f', 3.99, 9.99],
+    ['Lowlands', 2024, 122, 'war drama', 'n', 3.99, 9.99], ['Pilot Light', 2026, 90, 'romance', 'a', 0, 0], ['Marrow', 2025, 105, 'horror', 'p', 4.99, 14.99], ['Green Room Blues', 2024, 110, 'music drama', 'f', 3.99, 9.99],
     ['Starling', 2026, 100, 'animation adventure', 'd', 5.99, 19.99], ['Borrowed Time', 2025, 115, 'thriller', 'h', 5.99, 14.99], ['The Orchard Year', 2023, 127, 'drama', '', 2.99, 7.99], ['Two for the Road North', 2026, 97, 'comedy adventure', 'p', 0, 0],
   ];
   const DEMO_LINKS = {};
@@ -314,11 +314,13 @@
     if (where.includes('d')) opts.push({ service: svc('disney'), type: 'subscription', link: `https://www.disneyplus.com/browse/entity-${id}`, quality: 'uhd' });
     if (where.includes('h')) opts.push({ service: svc('hulu'), type: 'subscription', link: `https://www.hulu.com/movie/${slug(title)}-${id}`, videoLink: `https://www.hulu.com/watch/${id}`, quality: 'hd' });
     if (where.includes('p') || where.includes('f')) opts.push({ service: svc('peacock'), type: where.includes('f') ? 'free' : 'subscription', link: `https://www.peacocktv.com/watch/asset/movies/${slug(title)}/${id}`, quality: 'hd' });
+    if (where.includes('n')) opts.push({ service: svc('netflix'), type: 'subscription', link: `https://www.netflix.com/title/${81000000 + i}`, videoLink: `https://www.netflix.com/watch/${81000000 + i}`, quality: 'uhd' });
     const price = (n) => ({ amount: n.toFixed(2), currency: 'USD', formatted: `${n.toFixed(2)} USD` });
     if (rent) opts.push({ service: svc('apple'), type: 'rent', link: tv, quality: 'sd', price: price(rent - 1) }, { service: svc('apple'), type: 'rent', link: tv, quality: 'uhd', price: price(rent) });
     if (buy) opts.push({ service: svc('apple'), type: 'buy', link: tv, quality: 'uhd', price: price(buy) });
     opts.forEach((o) => { DEMO_LINKS[o.link] = title; if (o.videoLink) DEMO_LINKS[o.videoLink] = title; });
     DEMO_LINKS[id] = title;
+    DEMO_LINKS[String(81000000 + i)] = title;
     const poster = demoPoster(title, (i * 47) % 360);
     return { id: String(1000 + i), imdbId: `tt${7000000 + i}`, title, releaseYear: year, runtime: minutes, rating: 60 + ((i * 7) % 35), overview: `A made-up movie for this preview. ${title} is not real, and neither is what it costs or where it plays. On the real panel this line is the story in a few sentences.`, genres: genres.split(' ').map((g) => ({ id: g, name: g === 'scifi' ? 'Sci-fi' : g[0].toUpperCase() + g.slice(1) })), imageSet: { verticalPoster: { w240: poster, w360: poster, w480: poster, w600: poster, w720: poster } }, streamingOptions: { us: opts } };
   });
@@ -345,7 +347,7 @@
     return answer(404, { message: 'Not found' });
   };
   /* What each pretend app does with a link, so every path on the Remote can be tried:
-     Disney+ and Hulu app links start the movie, Apple TV and Hulu web links stop on the movie's page, Peacock only opens. */
+     Disney+ and Hulu app links start the movie, Apple TV and Hulu web links stop on the movie's page, Peacock and Netflix only open. */
   let lastLink = 0;
   let pending = '';
   function playMedia(data) {

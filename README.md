@@ -5,7 +5,7 @@ Control screens for a home theater in Home Assistant. One card file gives you fi
 - **Theater**: now playing, scenes, volume, lights and power.
   - **Screen glow** (optional): light strips behind the screen get their own brightness bar, effects, a color target and a level in every scene. They go dark on play, come back on pause and fade up at the end. Choose the strips under **Settings**, **Lighting**, **Groups**, **Screen glow**. With **Match the movie** on, the glow takes the two main colors of the artwork, left and right, and the **Colors** button on the Lighting tab sets your own pair for a movie.
   - **Movie mode** (optional): a stripped-down playback screen with only the cover art, play/pause and power. Turn it on under **Settings**, **Movie mode**.
-- **Watch**: one wall of movies from Apple TV+, Disney+, Hulu and Peacock. Each poster says which of your services includes it, or what it costs to rent on Apple TV. Tap Watch and it opens on the Apple TV, and the screen becomes the remote.
+- **Watch**: one wall of movies from Apple TV+, Disney+, Hulu, Peacock and Netflix. Each poster says which of your services includes it, or what it costs to rent on Apple TV. Tap Watch and it opens on the Apple TV, and the screen becomes the remote.
 - **Lighting**: room plan, looks, levels and color for the theater lights. Tap a light on the plan, or drag across several, to set them together.
 - **Basement**: audio rooms, TVs and music.
 - **Settings**: devices, scenes, lights, rooms, phones, shortcuts and health. Nothing is typed into a file.
@@ -74,7 +74,9 @@ How it picks: if a movie is included with a service you have, Watch opens it the
 
 Apps differ in how they take a link, and they change. Some start the movie, some stop on its page, some only open. Under Settings, Watch, each service has a **Try it** button and a choice of link style, so you can find the one that works on your Apple TV. When an app lands on the wrong screen, the remote offers to press Play, open the movie in the Apple TV app instead, or type the title into the app's search.
 
-The wall keeps what it loaded for half a day, so ordinary browsing uses few of the key's free lookups. Prices and availability are for the United States.
+Netflix is off until you switch it on under Settings, Watch. Netflix stopped opening a movie from a link in 2025 and stays out of the Apple TV app, so Watch opens the Netflix app instead, and the remote can type the title into its search once you have moved to the search box.
+
+The wall keeps what it loaded for half a day, so ordinary browsing uses few of the key's lookups. Prices and availability are for the United States.
 
 ## Shortcuts
 

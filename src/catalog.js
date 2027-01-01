@@ -14,6 +14,8 @@ export const SERVICES = {
   disney: { name: 'Disney+', app: /disney/i, id: /disney/i },
   hulu: { name: 'Hulu', app: /hulu/i, id: /hulu/i },
   peacock: { name: 'Peacock', app: /peacock/i, id: /peacock/i },
+  /* Netflix keeps out of the Apple TV app, so a Netflix movie cannot be handed over through it. */
+  netflix: { name: 'Netflix', app: /netflix/i, id: /netflix/i, apart: true },
 };
 export const SERVICE_IDS = Object.keys(SERVICES);
 export const STORE_NAME = 'Apple TV';
@@ -47,7 +49,8 @@ export const STYLE_HELP = {
   tv: 'Opens the movie in the Apple TV app, which hands it to the service',
   open: 'Opens the app and leaves finding the movie to you',
 };
-export const DEFAULT_STYLE = { apple: 'page', disney: 'page', hulu: 'app', peacock: 'page' };
+/* Netflix stopped opening movies from a link in 2025, so it starts out by opening the app; the other styles are there to try. */
+export const DEFAULT_STYLE = { apple: 'page', disney: 'page', hulu: 'app', peacock: 'page', netflix: 'open' };
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const INCLUDED = ['subscription', 'free'];
@@ -91,6 +94,77 @@ export function toMovie(show, country = 'us') {
   };
 }
 
+/* ---------- movies you own ---------- */
+/* Two spellings of one title should meet: case, accents, punctuation, "(Extended Edition)" and a leading "The" are set aside. */
+export const titleKey = (t) =>
+  String(t || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/^(the|a|an) (?=\S)/, '');
+/* A pasted list: one title a line, with an optional year, as in "Dune (2021)". */
+export function parseOwned(text) {
+  const out = [];
+  const seen = new Set();
+  String(text || '')
+    .split(/\r?\n/)
+    .forEach((line) => {
+      let t = line.replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, '').trim();
+      let y = 0;
+      /* Only a year set apart counts, in brackets or after a comma, so "Blade Runner 2049" keeps its name. */
+      const m = t.match(/^(.*?)\s*(?:[([]((?:19|20)\d{2})[)\]]|[,\t]\s*((?:19|20)\d{2}))$/);
+      if (m && titleKey(m[1])) {
+        t = m[1].trim();
+        y = Number(m[2] || m[3]);
+      }
+      t = t.slice(0, 120);
+      const k = titleKey(t);
+      if (!k || seen.has(`${k}|${y}`)) return;
+      seen.add(`${k}|${y}`);
+      out.push(y ? { t, y } : { t });
+    });
+  return out;
+}
+const OWN = new WeakMap();
+const ownIndex = (list) => {
+  if (!Array.isArray(list) || !list.length) return null;
+  let ix = OWN.get(list);
+  if (!ix) {
+    ix = { ids: new Set(), titles: new Map() };
+    list.forEach((e) => {
+      if (!e) return;
+      if (e.id) ix.ids.add(String(e.id));
+      const k = titleKey(e.t);
+      if (k) ix.titles.set(k, [...(ix.titles.get(k) || []), e.y || 0]);
+    });
+    OWN.set(list, ix);
+  }
+  return ix;
+};
+const ownMatch = (e, movie) => (!!e.id && String(e.id) === movie.id) || (titleKey(e.t) === titleKey(movie.title) && (!e.y || !movie.year || Math.abs(e.y - movie.year) <= 1));
+export function isOwned(movie, list) {
+  const ix = ownIndex(list);
+  if (!ix) return false;
+  if (ix.ids.has(movie.id)) return true;
+  const years = ix.titles.get(titleKey(movie.title));
+  return !!years && years.some((y) => !y || !movie.year || Math.abs(y - movie.year) <= 1);
+}
+/* Mark or unmark one movie. Unmarking also drops a pasted line that named it. */
+export const toggleOwned = (list, movie) => {
+  const cur = Array.isArray(list) ? list : [];
+  return isOwned(movie, cur) ? cur.filter((e) => e && !ownMatch(e, movie)) : [...cur, { id: movie.id, t: movie.title, ...(movie.year ? { y: movie.year } : {}) }];
+};
+/* Join a pasted list to what is already marked, without doubles. */
+export const addOwned = (list, more) => {
+  const cur = Array.isArray(list) ? list : [];
+  const have = new Set(cur.map((e) => `${titleKey(e.t)}|${e.y || 0}`));
+  return [...cur, ...more.filter((e) => !have.has(`${titleKey(e.t)}|${e.y || 0}`))].slice(0, 3000);
+};
+
 /* What Watch should do for one movie: the included service to use, and what it costs on Apple TV if none has it. */
 export function plan(movie, watch) {
   const mine = (watch && watch.services) || [];
@@ -100,12 +174,16 @@ export function plan(movie, watch) {
     if (o) included.push(o);
   });
   const store = (type) => movie.opts.find((x) => x.service === 'apple' && x.type === type && x.price) || null;
-  const tv = (movie.opts.find((x) => x.service === 'apple' && /tv\.apple\.com/i.test(x.link)) || {}).link || '';
-  return { pick: included[0] || null, included, rent: store('rent'), buy: store('buy'), tv };
+  /* Apple's own page for the movie. The one it is sold from comes first, since that is the copy a buyer owns. */
+  const apple = ['buy', 'rent', 'subscription', 'free'].map((t) => movie.opts.find((x) => x.service === 'apple' && x.type === t && /tv\.apple\.com/i.test(x.link))).find(Boolean);
+  const tv = (apple || {}).link || '';
+  const own = isOwned(movie, watch && watch.owned) ? { service: 'apple', type: 'owned', link: tv, video: '' } : null;
+  return { pick: included[0] || null, included, rent: store('rent'), buy: store('buy'), tv, own };
 }
 
-/* The small label on a poster. Included always wins; a price only shows when nothing you have carries the movie. */
+/* The small label on a poster. Owned wins, then included; a price only shows when nothing you have carries the movie. */
 export function tagOf(p, showPrices = true) {
+  if (p.own) return { kind: 'own', text: 'Owned', say: `You own this on ${STORE_NAME}` };
   if (p.pick) return { kind: 'inc', text: SERVICES[p.pick.service].name, say: `Included with ${SERVICES[p.pick.service].name}` };
   if (showPrices && p.rent) return { kind: 'pay', text: `Rent ${money(p.rent.price)}`, say: `Rent for ${money(p.rent.price)} on ${STORE_NAME}` };
   if (showPrices && p.buy) return { kind: 'pay', text: `Buy ${money(p.buy.price)}`, say: `Buy for ${money(p.buy.price)} on ${STORE_NAME}` };
@@ -119,6 +197,10 @@ export function linkFor(opt, style, tvLink = '') {
   if (style === 'tv') return tvLink || '';
   const page = opt.link || opt.video || '';
   if (style === 'video') return opt.video || page;
+  if (style === 'app' && opt.service === 'netflix') {
+    const n = (`${opt.video || ''} ${page}`.match(/netflix\.com\/(?:title|watch)\/(\d+)/) || [])[1];
+    return n ? `nflx://www.netflix.com/title/${n}` : page;
+  }
   if (style === 'app') {
     const id = ((opt.video || '').match(UUID) || page.match(UUID) || [])[0];
     if (!id) return page;
@@ -149,7 +231,7 @@ export class CatalogError extends Error {
 }
 const SAY = {
   key: 'The catalog did not accept the key. Copy the whole key and paste it again.',
-  limit: "Today's free lookups are used up. Movies already loaded still work, and the rest come back tomorrow.",
+  limit: "The catalog says this key's lookups are used up for now. Movies already loaded still work.",
   net: 'The movie catalog could not be reached. Check the internet connection, and any content blocker in this browser, then try again.',
   api: 'The movie catalog answered with an error.',
 };

@@ -1,12 +1,12 @@
 import { html, nothing } from 'lit';
 import { icons } from './icons.js';
 import { isAdmin } from './parts.js';
-import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, STYLES, STYLE_HELP, DEFAULT_STYLE, plan, linkFor, appFor } from './catalog.js';
+import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, STYLES, STYLE_HELP, DEFAULT_STYLE, plan, linkFor, appFor, parseOwned, addOwned } from './catalog.js';
 
 const WATCH_CARD = 'custom:theater-watch-card';
 const WATCH_VIEW = { title: 'Watch', path: 'watch', icon: 'mdi:movie-open-play', type: 'panel', cards: [{ type: WATCH_CARD }] };
 const WATCH_YAML = `  - title: Watch\n    path: watch\n    icon: mdi:movie-open-play\n    type: panel\n    cards:\n      - type: ${WATCH_CARD}`;
-const ORDINAL = ['First', 'Second', 'Third', 'Fourth'];
+const ORDINAL = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'];
 
 /* Settings, Watch: the movie catalog key, which services you have and in what order, and how each app is handed a movie. */
 export function installWatch(C) {
@@ -17,6 +17,7 @@ export function installWatch(C) {
     const set = (k) => (v) => this._put('watch', k, v);
     const on = W.services.filter((s) => SERVICES[s]);
     const off = SERVICE_IDS.filter((s) => !on.includes(s));
+    const owned = Array.isArray(W.owned) ? W.owned : [];
     const scenes = this.d.scenes.filter((x) => !x.fixed);
     const scene = scenes.find((x) => x.id === W.sceneId) || scenes[0];
     const tail = W.key ? `Saved. It ends in ${W.key.slice(-4)}.` : 'Needed for the movie wall. Free for light use from developers.movieofthenight.com.';
@@ -37,7 +38,7 @@ export function installWatch(C) {
     const styleName = (k) => (STYLES.find(([id]) => id === k) || STYLES[0])[1];
     const link = (s) => {
       const cur = W.links[s] || DEFAULT_STYLE[s];
-      const options = STYLES.filter(([id]) => (s === 'apple' ? id !== 'app' && id !== 'tv' : true));
+      const options = STYLES.filter(([id]) => (s === 'apple' ? id !== 'app' && id !== 'tv' : SERVICES[s].apart ? id !== 'tv' : true));
       return this._row(
         SERVICES[s].name,
         STYLE_HELP[cur],
@@ -60,6 +61,15 @@ export function installWatch(C) {
         )}
         ${this._card('Your services', ...on.map((s, i) => service(s, i)), ...off.map((s) => service(s, -1)))}
         ${this._card(
+          'Movies you own',
+          this._row(
+            `Owned on ${STORE_NAME}`,
+            owned.length ? `${owned.length} marked. They show as Owned with no price, and Watch opens your copy.` : 'Mark a movie as yours on its page in the Watch tab, or paste a list of titles here',
+            html`${owned.length ? html`<button class="val red" @click=${() => this._confirm('Clear the owned list?', `All ${owned.length} movies stop showing as Owned. Nothing changes on your Apple account.`, 'Clear', () => set('owned')([]))}>Clear</button>` : nothing}
+              <button class="val" @click=${() => (this._sheet = { type: 'owned', text: '' })}>Paste a list</button>`
+          )
+        )}
+        ${this._card(
           'Prices',
           this._row(`Show ${STORE_NAME} prices`, 'The rent or buy price on a poster, when none of your services has the movie', this._sw(W.prices, () => set('prices')(!W.prices), 'Show prices', 'var(--lamp)')),
           this._row('Paying', 'This panel never rents or buys. It opens the movie and you confirm on the TV.', nothing)
@@ -75,6 +85,22 @@ export function installWatch(C) {
         ${this._card('Dashboard', this._row('Watch tab', isAdmin(this._hass) ? 'Puts the Watch tab next to Theater' : 'An admin has to add the tab', html`<button class="val" @click=${() => this._addWatchTab()}>Add the tab</button>`))}
       </div>
     </div>`;
+  };
+
+  P._renderSheetWatch = function (sh, wrap, close) {
+    const add = () => {
+      const more = parseOwned(sh.text);
+      if (!more.length) return this._say('Nothing to add yet. Put one title on each line.');
+      const before = Array.isArray(this.d.watch.owned) ? this.d.watch.owned : [];
+      const next = addOwned(before, more);
+      this._put('watch', 'owned', next);
+      this._sheet = null;
+      this._say(`${next.length - before.length} added. Tap Save to keep them.`);
+    };
+    return wrap('Movies you own', html`<p class="sheet-title">Movies you own</p>
+      <p class="sub" style="margin-bottom:8px">One title on each line. A year helps when two movies share a name, as in Dune (2021). These are added to the ones already marked.</p>
+      <textarea class="field" style="min-height:220px;padding:12px 14px" aria-label="Titles of movies you own" placeholder="Paste or type titles here" @input=${(e) => (sh.text = e.target.value)}></textarea>
+      <div class="btnrow"><button class="key" @click=${close}>Cancel</button><button class="key go" @click=${add}>Add</button></div>`);
   };
 
   P._checkKey = async function () {

@@ -3,7 +3,7 @@ import { TcBase } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
-import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money } from './catalog.js';
+import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money, isOwned, toggleOwned } from './catalog.js';
 import { watchCss } from './watch-css.js';
 import { SCENE_TEXT, SCRIPT_ID, hasScript } from './parts.js';
 import { sceneVars } from './settings-model.js';
@@ -164,11 +164,13 @@ class TheaterWatchCard extends TcBase {
     const P = st.entities.player;
     if (!P || !this._st(P)) return this._say('Choose the Apple TV under Settings, Devices first');
     const p = plan(m, st.watch);
-    const how = paid ? 'page' : style || st.watch.links[opt.service] || DEFAULT_STYLE[opt.service] || 'page';
+    const owned = opt.type === 'owned';
+    /* Your own copy lives in the Apple TV app. Without Apple's link for it, the app is opened and the title typed. */
+    const how = paid ? 'page' : owned ? style || (opt.link ? 'page' : 'open') : style || st.watch.links[opt.service] || DEFAULT_STYLE[opt.service] || 'page';
     let url = linkFor(opt, how, p.tv);
     /* The Apple TV app route needs Apple's own link for the movie. Without one, the service's link is the next best. */
     if (how === 'tv' && !url) url = linkFor(opt, 'page');
-    const viaTv = paid || (how === 'tv' && !!p.tv);
+    const viaTv = paid || owned || (how === 'tv' && !!p.tv);
     const run = { id: m.id, title: m.title, poster: m.poster, service: viaTv ? 'apple' : opt.service, from: opt.service, name: viaTv ? STORE_NAME : SERVICES[opt.service].name, paid, kind: opt.type, price: opt.price, how, opt, tv: p.tv, t: Date.now(), sent: false, fail: '' };
     this._run = run;
     this._open = null;
@@ -342,7 +344,7 @@ class TheaterWatchCard extends TcBase {
         ${list.map((m) => this._renderPoster(m))}
         ${this._next && list.length ? html`<button class="more" ?disabled=${this._busy} @click=${() => this._load(false)}>${this._busy ? 'Loading' : 'Show more'}</button>` : nothing}
       </div>
-      ${list.length ? html`<p class="legend"><span class="tag inc">Service</span> included with what you have <span class="tag pay">Rent $</span> costs extra on ${STORE_NAME}</p>` : nothing}
+      ${list.length ? html`<p class="legend"><span class="tag inc">Service</span> included with what you have <span class="tag pay">Rent $</span> costs extra on ${STORE_NAME}${(W.owned || []).length ? html` <span class="tag own">Owned</span> yours already` : nothing}</p>` : nothing}
     `;
   }
   _renderPoster(m) {
@@ -376,7 +378,11 @@ class TheaterWatchCard extends TcBase {
     const p = plan(m, W);
     const t = tagOf(p, true);
     const sc = this._sceneScript();
-    const others = p.included.slice(1);
+    /* What Watch opens: your own copy first, then a service that includes it. Nothing paid is ever first. */
+    const first = p.own || p.pick;
+    const others = p.own ? p.included : p.included.slice(1);
+    /* Rent and buy are not offered for a movie you already own. */
+    const paid = !p.own && (p.rent || p.buy);
     const meta = [m.year || '', runtime(m.runtime), m.genres.join(', ')].filter(Boolean).join(' \u00b7 ');
     const art = m.big && !this._broken.has(`big:${m.id}`);
     const player = st.devices.mainName || 'Apple TV';
@@ -386,22 +392,22 @@ class TheaterWatchCard extends TcBase {
       <div class="dt-body">
         <div class="dt-art ${art ? '' : 'bare'}">${art ? html`<img alt="" src=${m.big} @error=${() => { this._broken.add(`big:${m.id}`); this.requestUpdate(); }} />` : html`<span>${m.title}</span>`}</div>
         <div class="dt-side">
-          <span class="wchip ${t.kind}">${t.kind === 'inc' ? t.say : t.kind === 'pay' ? 'Costs extra' : 'Not on your services'}</span>
+          <span class="wchip ${t.kind}">${t.kind === 'own' || t.kind === 'inc' ? t.say : t.kind === 'pay' ? 'Costs extra' : 'Not on your services'}</span>
           <h2>${m.title}</h2>
           ${meta ? html`<p class="meta">${meta}</p>` : nothing}
           ${m.overview ? html`<p class="over">${m.overview}</p>` : nothing}
-          ${p.pick
+          ${first
             ? html`<div class="wgo">
-                  <button class="watch" @click=${() => this._start(m, p.pick, false)}>${icons.play(24)}Watch on ${SERVICES[p.pick.service].name}</button>
-                  <span class="why"><b>No extra cost</b><span>Picked for you because it is included</span></span>
+                  <button class="watch" @click=${() => this._start(m, first, false)}>${icons.play(24)}${p.own ? `Watch in the ${STORE_NAME} app` : `Watch on ${SERVICES[first.service].name}`}</button>
+                  <span class="why"><b>No extra cost</b><span>${p.own ? 'Picked for you because you own it' : 'Picked for you because it is included'}</span></span>
                 </div>
-                ${others.length || p.rent || p.buy
+                ${others.length || paid
                   ? html`<button class="ways" aria-expanded=${this._ways} @click=${() => (this._ways = !this._ways)}>Other ways to watch${this._ways ? icons.up(16) : icons.down(16)}</button>
                       ${this._ways
                         ? html`<div class="waylist">
                             ${others.map((o) => html`<button class="way" @click=${() => this._start(m, o, false)}><b>${SERVICES[o.service].name}</b><span>Included</span></button>`)}
-                            ${p.rent ? html`<button class="way" @click=${() => this._start(m, p.rent, true)}><b>Rent on ${STORE_NAME}</b><span>${money(p.rent.price)}</span></button>` : nothing}
-                            ${p.buy ? html`<button class="way" @click=${() => this._start(m, p.buy, true)}><b>Buy on ${STORE_NAME}</b><span>${money(p.buy.price)}</span></button>` : nothing}
+                            ${paid && p.rent ? html`<button class="way" @click=${() => this._start(m, p.rent, true)}><b>Rent on ${STORE_NAME}</b><span>${money(p.rent.price)}</span></button>` : nothing}
+                            ${paid && p.buy ? html`<button class="way" @click=${() => this._start(m, p.buy, true)}><b>Buy on ${STORE_NAME}</b><span>${money(p.buy.price)}</span></button>` : nothing}
                           </div>`
                         : nothing}`
                   : nothing}`
@@ -414,7 +420,11 @@ class TheaterWatchCard extends TcBase {
                 <p class="quiet">Either button opens the movie in the ${STORE_NAME} app. You confirm the purchase on the TV. This panel never pays for anything.</p>`
             : html`<p class="meta">This one is not on ${this._mineText()}, and ${STORE_NAME} does not list it to rent or buy.</p>`}
           <div class="dt-foot">
-            ${sc && (p.pick || p.rent || p.buy)
+            <div class="row">
+              <span><b>I own this on ${STORE_NAME}</b><small>${p.own ? 'Shown as Owned. Watch opens your copy.' : 'Mark it, and it shows as Owned with no price'}</small></span>
+              <button class="switch" role="switch" style="--on:var(--screen)" aria-label=${`I own this on ${STORE_NAME}`} aria-checked=${!!p.own} @click=${() => this._saveWatch({ owned: toggleOwned(W.owned, m) })}></button>
+            </div>
+            ${sc && (first || p.rent || p.buy)
               ? html`<div class="row">
                   <span><b>Start ${sc.name} too</b><small>${this._sceneOn(sc) ? `${sc.name} is already on` : 'Projector, sound and lights set themselves'}</small></span>
                   <button class="switch" role="switch" aria-label=${`Start ${sc.name} too`} aria-checked=${!!W.scene} @click=${() => this._saveWatch({ scene: !W.scene })}></button>
@@ -516,7 +526,7 @@ class TheaterWatchCard extends TcBase {
     else hint = `Opening ${run.name}.`;
 
     if (run.sent && !run.paid && (stuck || (inApp && !playing))) {
-      const tryTv = run.tv && run.how !== 'tv' && run.from !== 'apple';
+      const tryTv = run.tv && run.how !== 'tv' && run.from !== 'apple' && !SERVICES[run.from].apart;
       actions = html`<div class="wacts">
         ${inApp && !run.opened && canRemote ? html`<button class="watch" @click=${() => this._remote('select')}>${icons.play(22)}Press Play</button>` : nothing}
         ${stuck ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, false, 'open')}>Open ${SERVICES[run.from].name}</button>` : nothing}
@@ -529,7 +539,7 @@ class TheaterWatchCard extends TcBase {
       <div class="run-side">
         <div>
           <h2>${run.title}</h2>
-          <p class="meta">${run.name} \u00b7 ${run.paid ? `${run.kind === 'buy' ? 'Buy' : 'Rent'}${run.price ? ` ${money(run.price)}` : ''}` : 'Included, no extra cost'}</p>
+          <p class="meta">${run.name} \u00b7 ${run.paid ? `${run.kind === 'buy' ? 'Buy' : 'Rent'}${run.price ? ` ${money(run.price)}` : ''}` : run.kind === 'owned' ? 'You own this' : 'Included, no extra cost'}</p>
           <ul class="wsteps">
             ${run.scene ? step(this._sceneOn({ name: run.scene }), `${run.scene} is on`) : nothing} ${step(awake, 'Apple TV is awake')} ${step(inApp, `${run.name} is open`)}
             ${run.paid || run.opened ? nothing : step(playing, 'Playing')}

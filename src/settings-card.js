@@ -12,7 +12,7 @@ import { installWatch } from './settings-watch.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.21.2';
+const VERSION = '1.22';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -932,6 +932,7 @@ class TheaterSettingsCard extends TcBase {
     const wrap = (label, body) => html`<div class="veil2" @click=${close}></div><div class="sheet" style="left:0;right:0;top:20px;max-width:560px;margin:0 auto" role="dialog" aria-label=${label}>${body}</div>`;
     if (['opts', 'list', 'howto', 'log', 'news', 'copy', 'watch', 'appart'].includes(sh.type)) return this._renderSheetMore(sh, wrap, close);
     if (sh.type === 'player' || sh.type === 'dev') return this._renderSheetDev(sh, wrap, close);
+    if (sh.type === 'owned') return this._renderSheetWatch(sh, wrap, close);
     if (sh.type === 'text') {
       const ok = () => {
         const v = (sh.value || '').trim();
