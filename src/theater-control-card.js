@@ -15,6 +15,7 @@ import { SHOW } from './parts.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
 import { movieOf, renderMovie, movieCss } from './movie.js';
 import { startRun, stepRun, renderRun } from './progress.js';
+import { powerTap, powerStep, powerClear, powerView } from './power.js';
 
 /* A plain symbol for the kind of app, drawn here. Your own pictures, set in Settings, take its place. */
 const APP_KINDS = [
@@ -469,6 +470,7 @@ class TheaterControlCard extends LitElement {
   /* ---------- scenes and power ---------- */
   _runScene(s) {
     this._haptic('medium');
+    powerClear(this);
     if (s.gen) {
       startRun(this, s);
       this._call('script', 'turn_on', { entity_id: s.script, variables: s.vars });
@@ -489,6 +491,7 @@ class TheaterControlCard extends LitElement {
   }
   willUpdate() {
     stepRun(this);
+    powerStep(this);
   }
   /* Added devices a scene sets are sent straight from here, alongside the scene itself. */
   _extras(scene) {
@@ -606,6 +609,7 @@ class TheaterControlCard extends LitElement {
     }, (Number(this._config.hold) || 0.9) * 1000);
   }
   _allOff() {
+    powerClear(this);
     if (this._offGen) {
       startRun(this, this._offGen);
       this._call('script', 'turn_on', { entity_id: this._offGen.script, variables: this._offGen.vars });
@@ -648,10 +652,10 @@ class TheaterControlCard extends LitElement {
     if (held || this._preview) return;
     this._runScene(s);
   }
-  _say(text) {
+  _say(text, ms = 2600) {
     this._hint = text;
     clearTimeout(this._hintTimer);
-    this._hintTimer = setTimeout(() => (this._hint = ''), 2600);
+    this._hintTimer = setTimeout(() => (this._hint = ''), ms);
   }
   _usualDown(vol, e) {
     if (e.button !== undefined && e.button !== 0) return;
@@ -1357,30 +1361,20 @@ class TheaterControlCard extends LitElement {
 
   _renderEquip() {
     const e = this._config.entities;
-    const device = (id, name, icon) => {
-      const s = this._st(id);
-      const on = this._isOn(s);
+    /* The switch moves on the tap. The icon and the word stay with what the device itself reports. */
+    const device = (key, name, icon) => {
+      const v = powerView(this, key);
       return html`
-        <div class="device ${on ? 'is-on' : ''}">
+        <div class="device ${v.on ? 'is-on' : ''} ${v.busy ? 'busy' : ''} ${v.bad ? 'bad' : ''}">
           <span class="dico">${icon(26)}</span>
-          <span class="txt"><b>${name}</b><small>${!s ? 'Not chosen' : !this._up(s) ? 'Offline' : on ? 'On' : 'Off'}</small></span>
-          <button
-            class="switch"
-            role="switch"
-            aria-label=${name}
-            aria-checked=${on}
-            ?disabled=${!s}
-            @click=${() => {
-              this._haptic('medium');
-              this._call('media_player', on ? 'turn_off' : 'turn_on', { entity_id: id });
-            }}
-          ></button>
+          <span class="txt"><b>${name}</b><small role="status">${v.text}</small></span>
+          <button class="switch ${v.busy ? 'pending' : ''}" role="switch" aria-label=${name} aria-checked=${v.shown} aria-busy=${v.busy} ?disabled=${!v.s} @click=${() => powerTap(this, key, name)}></button>
         </div>
       `;
     };
     return html`
       <section class="equip" aria-label="Equipment">
-        ${device(e.projector, 'Projector', icons.projector)} ${device(e.receiver, 'Receiver', icons.receiver)}
+        ${device('projector', 'Projector', icons.projector)} ${device('receiver', 'Receiver', icons.receiver)}
       </section>
     `;
   }

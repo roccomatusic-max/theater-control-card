@@ -1115,6 +1115,25 @@ export const styles = css`
   .switch:disabled {
     opacity: 0.4;
   }
+  /* Asked for, not yet reported by the device: the knob has moved, the track is only an outline until the device confirms. */
+  .switch.pending,
+  .switch.pending[aria-checked='true'] {
+    background: transparent;
+    box-shadow: inset 0 0 0 2px rgba(238, 234, 228, 0.34);
+  }
+  .switch.pending[aria-checked='true'] {
+    box-shadow: inset 0 0 0 2px var(--on, var(--lamp));
+  }
+  .switch.pending::after,
+  .switch.pending[aria-checked='true']::after {
+    background: var(--ink);
+    animation: waiting 1.1s ease-in-out infinite;
+  }
+  @keyframes waiting {
+    50% {
+      opacity: 0.35;
+    }
+  }
 
   /* ---------- equipment ---------- */
   .equip {
@@ -1143,6 +1162,10 @@ export const styles = css`
   .device .txt {
     flex: 1;
     min-width: 0;
+  }
+  .device.busy small,
+  .device.bad small {
+    color: var(--lamp);
   }
 
   /* ---------- setup notice ---------- */

@@ -275,6 +275,15 @@
         if (service === 'select_source' && id === ATV && ['off', 'standby', 'playing', 'paused'].includes(S[id].state)) set(id, 'idle');
         if (service === 'play_media' && id === ATV) playMedia(data);
         if (service === 'turn_on' && id === ATV) { set(id, 'idle', { app_name: 'Home', app_id: 'com.apple.HeadBoard' }); return; }
+        /* The projector and receiver take a moment to report a power change, as real ones do. powerFails: 'refuse' rejects the command, 'silent' accepts it and does nothing. */
+        if (/theater_(projector|receiver)$/.test(id) && /^turn_o(n|ff)$/.test(service)) {
+          const M = window.__mock;
+          if (M.powerFails === 'refuse') throw new Error('Command failed: device did not answer');
+          if (M.powerFails === 'silent') return;
+          const wait = M.powerDelay != null ? M.powerDelay : id.includes('projector') ? (service === 'turn_on' ? 4000 : 2500) : 1200;
+          setTimeout(() => { service === 'turn_on' ? set(id, 'on', id.includes('receiver') ? { volume_level: S[id].attributes.volume_level ?? 0.45, source: S[id].attributes.source || 'Apple TV' } : {}) : set(id, 'off', { is_volume_muted: false }); push(); }, wait);
+          return;
+        }
         if (service === 'turn_on') set(id, 'on', id.includes('receiver') ? { volume_level: a.volume_level ?? 0.45, source: a.source || 'Apple TV' } : {});
         if (service === 'turn_off') set(id, 'off', { is_volume_muted: false });
         if (service === 'media_pause') set(id, 'paused');
