@@ -2,6 +2,7 @@ import { html, nothing } from 'lit';
 import { icons } from './icons.js';
 import { isAdmin } from './parts.js';
 import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, STYLES, STYLE_HELP, DEFAULT_STYLE, plan, linkFor, appFor, parseOwned, addOwned } from './catalog.js';
+import { People, cleanPeopleKey } from './people.js';
 
 const WATCH_CARD = 'custom:theater-watch-card';
 const WATCH_VIEW = { title: 'Watch', path: 'watch', icon: 'mdi:movie-open-play', type: 'panel', cards: [{ type: WATCH_CARD }] };
@@ -59,6 +60,17 @@ export function installWatch(C) {
           this._row('Check the key', 'Asks the catalog for one page of movies', html`<button class="val" ?disabled=${!W.key || this._trying === 'key'} @click=${() => this._checkKey()}>${this._trying === 'key' ? 'Checking' : 'Check'}</button>`),
           this._row('Load fresh movies', 'The wall keeps what it loaded for half a day, to save lookups', html`<button class="val" @click=${() => { new Catalog(W.key).clear(); this._say('Cleared. The wall loads fresh movies next time.'); }}>Refresh</button>`)
         )}
+        ${this._card(
+          'Search by actor',
+          this._row(
+            'TMDB key',
+            W.tmdb ? 'Saved. Type an actor or a director into the search on the Watch tab.' : 'Optional. With it, a name such as "tom hanks" brings that person\'s movies. Free from themoviedb.org: make an account, open Settings, then API, and copy the API Read Access Token.',
+            html`${W.tmdb ? html`<button class="val red" @click=${() => set('tmdb')('')}>Clear</button>` : nothing}
+              <button class="val" @click=${() => this._askText('TMDB key', '', (v) => (cleanPeopleKey(v).length < 20 ? this._say('That does not look like a whole key') : set('tmdb')(cleanPeopleKey(v))), 'Paste the token or the key', 600)}>${W.tmdb ? 'Change' : 'Add'}</button>`
+          ),
+          W.tmdb ? this._row('Check the key', 'Asks TMDB for one name', html`<button class="val" ?disabled=${this._trying === 'tmdb'} @click=${() => this._checkPeople()}>${this._trying === 'tmdb' ? 'Checking' : 'Check'}</button>`) : nothing,
+          html`<p class="sub" style="padding:10px 2px 2px">Names and the list of each person's movies come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>`
+        )}
         ${this._card('Your services', ...on.map((s, i) => service(s, i)), ...off.map((s) => service(s, -1)))}
         ${this._card(
           'Movies you own',
@@ -101,6 +113,19 @@ export function installWatch(C) {
       <p class="sub" style="margin-bottom:8px">One title on each line. A year helps when two movies share a name, as in Dune (2021). These are added to the ones already marked.</p>
       <textarea class="field" style="min-height:220px;padding:12px 14px" aria-label="Titles of movies you own" placeholder="Paste or type titles here" @input=${(e) => (sh.text = e.target.value)}></textarea>
       <div class="btnrow"><button class="key" @click=${close}>Cancel</button><button class="key go" @click=${add}>Add</button></div>`);
+  };
+
+  P._checkPeople = async function () {
+    this._trying = 'tmdb';
+    this.requestUpdate();
+    try {
+      await new People(this.d.watch.tmdb, { storage: null }).check();
+      this._say('The key works. TMDB answered.');
+    } catch (e) {
+      this._say(e.message || 'TMDB did not answer.');
+    }
+    this._trying = '';
+    this.requestUpdate();
   };
 
   P._checkKey = async function () {

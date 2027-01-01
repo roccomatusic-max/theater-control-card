@@ -104,7 +104,7 @@
   /* The preview arrives with its demo devices already chosen. Add ?empty to the address to see a brand-new install. */
   const colIds = (p) => [1, 2, 3, 4].map((n) => 'light.theater_ceiling_' + p + n);
   const DEMO = { settings: {
-    ...(location.search.includes('nokey') ? {} : { watch: { key: 'preview-demo-key', services: ['apple', 'disney', 'hulu', 'peacock', 'netflix'] } }),
+    ...(location.search.includes('nokey') ? {} : { watch: { key: 'preview-demo-key', tmdb: location.search.includes('nonames') ? '' : location.search.includes('badnames') ? 'bad-people-key-00000000000000000' : 'preview-demo-people-key-0000', services: ['apple', 'disney', 'hulu', 'peacock', 'netflix'] } }),
     entities: { projector: 'media_player.theater_projector', receiver: 'media_player.theater_receiver', player: 'media_player.theater_apple_tv', remote: 'remote.theater_apple_tv', music: 'media_player.basement_music' },
     lighting: { columns: { left: colIds('l'), center: colIds('c'), right: colIds('r') }, wall: ['light.theater_sconces'], entry: ['light.theater_entry_sconces'] },
     basement: { rooms: [
@@ -305,6 +305,13 @@
     ['Starling', 2026, 100, 'animation adventure', 'd', 5.99, 19.99], ['Borrowed Time', 2025, 115, 'thriller', 'h', 5.99, 14.99], ['The Orchard Year', 2023, 127, 'drama', '', 2.99, 7.99], ['Two for the Road North', 2026, 97, 'comedy adventure', 'p', 0, 0],
   ];
   const DEMO_LINKS = {};
+  /* Made-up people for search by actor. The numbers are places in the list of made-up movies. */
+  const DEMO_PEOPLE = [
+    { id: 701, name: 'Mara Ellison', known_for_department: 'Acting', popularity: 38, films: [0, 5, 9, 16, 19, 27, 33, 41] },
+    { id: 702, name: 'Theo Baptiste', known_for_department: 'Acting', popularity: 21, films: [1, 4, 13, 22, 31, 43] },
+    { id: 703, name: 'June Okafor', known_for_department: 'Directing', popularity: 9, films: [7, 12, 25, 36] },
+    { id: 704, name: 'Mara Ellis', known_for_department: 'Acting', popularity: 0.4, films: [2] },
+  ];
   const DEMO_SHOWS = DEMO_FILMS.map(([title, year, minutes, genres, where, rent, buy], i) => {
     const id = uuid(i);
     const tv = `https://tv.apple.com/us/movie/${slug(title)}/umc.cmc.demo${i}`;
@@ -322,10 +329,36 @@
     DEMO_LINKS[id] = title;
     DEMO_LINKS[String(81000000 + i)] = title;
     const poster = demoPoster(title, (i * 47) % 360);
-    return { id: String(1000 + i), imdbId: `tt${7000000 + i}`, title, releaseYear: year, runtime: minutes, rating: 60 + ((i * 7) % 35), overview: `A made-up movie for this preview${genres.includes('crime') ? ', about a heist that goes wrong' : genres.includes('scifi') ? ', set on a space station' : genres.includes('family') ? ', with a talking dog' : ''}. ${title} is not real, and neither is what it costs or where it plays. On the real panel this line is the story in a few sentences.`, genres: genres.split(' ').map((g) => ({ id: g, name: g === 'scifi' ? 'Sci-fi' : g[0].toUpperCase() + g.slice(1) })), imageSet: { verticalPoster: { w240: poster, w360: poster, w480: poster, w600: poster, w720: poster } }, streamingOptions: { us: opts } };
+    return { id: String(1000 + i), imdbId: `tt${7000000 + i}`, tmdbId: `movie/${5000 + i}`, title, releaseYear: year, runtime: minutes, rating: 60 + ((i * 7) % 35), overview: `A made-up movie for this preview${genres.includes('crime') ? ', about a heist that goes wrong' : genres.includes('scifi') ? ', set on a space station' : genres.includes('family') ? ', with a talking dog' : ''}. ${title} is not real, and neither is what it costs or where it plays. On the real panel this line is the story in a few sentences.`, genres: genres.split(' ').map((g) => ({ id: g, name: g === 'scifi' ? 'Sci-fi' : g[0].toUpperCase() + g.slice(1) })), imageSet: { verticalPoster: { w240: poster, w360: poster, w480: poster, w600: poster, w720: poster } }, streamingOptions: { us: opts } };
   });
   const realFetch = window.fetch ? window.fetch.bind(window) : null;
   window.fetch = (url, init) => {
+    /* TMDB, for search by actor: three made-up people and the made-up movies they are in. */
+    const tm = String(url).match(/^https:\/\/api\.themoviedb\.org\/3(\/[^?]*)\??(.*)$/);
+    if (tm) {
+      const tq = Object.fromEntries(new URLSearchParams(tm[2]));
+      const auth = ((init && init.headers) || {}).Authorization || '';
+      const tkey = auth.replace(/^Bearer /, '') || tq.api_key || '';
+      window.__mock.peopleCalls = (window.__mock.peopleCalls || 0) + 1;
+      const reply = (status, body) => new Promise((ok) => setTimeout(() => ok({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) }), 120));
+      if (window.__mock.peopleDown) return Promise.reject(new TypeError('Failed to fetch'));
+      if (!tkey || tkey.startsWith('bad')) return reply(401, { status_code: 7, status_message: 'Invalid API key: You must be granted a valid key.', success: false });
+      if (tm[1] === '/search/person') {
+        const want = String(tq.query || '').toLowerCase().split(/\s+/).filter(Boolean);
+        return reply(200, { page: 1, results: DEMO_PEOPLE.filter((p) => want.every((w) => p.name.toLowerCase().split(' ').some((n) => n.startsWith(w)))).map(({ films, ...p }) => ({ ...p, adult: false, known_for: films.slice(0, 3).map((i) => ({ id: 5000 + i, title: DEMO_FILMS[i][0], media_type: 'movie' })) })) });
+      }
+      const pc = tm[1].match(/^\/person\/(\d+)\/movie_credits$/);
+      if (pc) {
+        const p = DEMO_PEOPLE.find((x) => String(x.id) === pc[1]);
+        if (!p) return reply(404, { success: false });
+        const credit = (i, n) => ({ id: 5000 + i, title: DEMO_FILMS[i][0], release_date: `${DEMO_FILMS[i][1]}-03-0${(n % 9) + 1}`, vote_count: 9000 - n * 600, popularity: 40 - n, adult: false, video: false });
+        const list = p.films.map(credit);
+        return reply(200, p.known_for_department === 'Directing'
+          ? { id: p.id, cast: [], crew: [...list.map((c) => ({ ...c, job: 'Director', department: 'Directing' })), { ...credit(3, 0), job: 'Producer', department: 'Production' }] }
+          : { id: p.id, cast: [...list.map((c) => ({ ...c, character: 'A made-up part' })), { ...credit(11, 0), character: 'Self' }, { id: 999999, title: 'Not Out Yet', release_date: '2099-01-01', vote_count: 99999, character: 'Lead' }, { id: 4999, title: 'A Movie The Catalog Lacks', release_date: '2020-01-01', vote_count: 5000, character: 'Lead' }], crew: [] });
+      }
+      return reply(404, { success: false });
+    }
     const m = String(url).match(/^https:\/\/(?:api\.movieofthenight\.com\/v4|streaming-availability\.p\.rapidapi\.com)(\/[^?]*)\??(.*)$/);
     if (!m) return realFetch ? realFetch(url, init) : Promise.reject(new Error('offline'));
     const q = Object.fromEntries(new URLSearchParams(m[2]));
@@ -338,6 +371,8 @@
     /* Like the real catalog: it finds titles from the beginnings of their words, and a misspelling finds nothing. */
     const toks = (v) => String(v || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
     if (m[1] === '/shows/search/title') { const want = toks(q.title); return answer(200, want.length ? DEMO_SHOWS.filter((x) => { const have = toks(x.title); return want.every((w) => have.some((h) => h.startsWith(w))); }).slice(0, 20) : []); }
+    const one = m[1].match(/^\/shows\/movie(?:\/|%2F)(\d+)$/);
+    if (one) { const show = DEMO_SHOWS[Number(one[1]) - 5000]; return show ? answer(200, show) : answer(404, { message: 'Not Found' }); }
     if (m[1] === '/shows/search/filters') {
       const cats = String(q.catalogs || '').split(',').filter(Boolean).map((c) => c.split('.'));
       let list = DEMO_SHOWS.filter((x) => x.streamingOptions.us.some((o) => cats.some(([sid, type]) => o.service.id === sid && (!type || o.type === type))));

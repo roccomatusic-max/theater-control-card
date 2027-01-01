@@ -74,7 +74,9 @@ How it picks: if a movie is included with a service you have, Watch opens it the
 
 Apps differ in how they take a link, and they change. Some start the movie, some stop on its page, some only open. Under Settings, Watch, each service has a **Try it** button and a choice of link style, so you can find the one that works on your Apple TV. When an app lands on the wrong screen, the remote offers to press Play, open the movie in the Apple TV app instead, or type the title into the app's search.
 
-Search answers as you type. Movies the panel has already loaded show at once, and the catalog's own answer follows about a quarter of a second after the last key. Titles are matched loosely, so "godfahter" still finds The Godfather, and among movies with the same name the best liked comes first. Words that describe a movie work too: a kind ("scary", "funny"), a decade or year ("80s", "2019"), and words from the story ("heist", "space station"). Those results come under their own heading. Searching by actor is not possible with this catalog.
+Search answers as you type. Movies the panel has already loaded show at once, and the catalog's own answer follows about a quarter of a second after the last key. Titles are matched loosely, so "godfahter" still finds The Godfather, and among movies with the same name the best liked comes first. Words that describe a movie work too: a kind ("scary", "funny"), a decade or year ("80s", "2019"), and words from the story ("heist", "space station"). Those results come under their own heading.
+
+Search by actor or director is optional and needs a second, free key, from [TMDB](https://www.themoviedb.org/): make an account, open Settings, then API, and copy the API Read Access Token (the shorter API Key works too). Paste it under Settings, Watch, Search by actor. A name in the search box, even one not quite finished or slightly misspelled, then brings that person's twelve best-known movies under "With ..." or "Directed by ...", and the movie catalog says where each plays. Each movie is one catalog lookup the first time; after that the list is remembered. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Netflix is off until you switch it on under Settings, Watch. Netflix stopped opening a movie from a link in 2025 and stays out of the Apple TV app, so Watch opens the Netflix app instead, and the remote can type the title into its search once you have moved to the search box.
 
@@ -104,6 +106,7 @@ Open `preview/index.html` in a browser to try changes against demo devices.
 | `src/settings-card.js`, `src/settings-more.js` | Settings tab |
 | `src/watch-card.js`, `src/watch-css.js` | Watch tab: the movie wall, one movie, and the remote |
 | `src/catalog.js` | The movie catalog: lookups, the pick of an included service, prices and links |
+| `src/people.js` | Search by actor or director, through TMDB |
 | `src/settings-watch.js` | Watch page in Settings |
 | `src/message-card.js` | Leftover page for the removed Message tab |
 | `src/more-card.js`, `src/tiles.js`, `src/devices.js` | Your own tabs and the tiles for added devices |

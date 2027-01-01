@@ -265,6 +265,11 @@ export const watchCss = css`
     padding-top: 0;
     border-top: 0;
   }
+  .wall .grp.note-line {
+    color: var(--ink-3, var(--ink-2));
+    font-weight: 400;
+    font-size: 14.5px;
+  }
   .finder .clr {
     flex: none;
     width: 36px;

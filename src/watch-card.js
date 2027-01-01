@@ -4,6 +4,7 @@ import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
 import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money, toggleOwned, rankTitles, shorten, readIntent, titleFloor, worthRetry } from './catalog.js';
+import { People, PeopleError, PEOPLE_MOST } from './people.js';
 import { watchCss } from './watch-css.js';
 import { SCENE_TEXT, SCRIPT_ID, hasScript } from './parts.js';
 import { sceneVars } from './settings-model.js';
@@ -80,6 +81,10 @@ class TheaterWatchCard extends TcBase {
       this._cat = st.watch.key ? new Catalog(st.watch.key) : null;
       Promise.resolve().then(() => this._load(true));
     }
+    if (st.watch.tmdb !== this._pplSig) {
+      this._pplSig = st.watch.tmdb;
+      this._ppl = new People(st.watch.tmdb);
+    }
   }
 
   /* ---------- the wall ---------- */
@@ -124,15 +129,23 @@ class TheaterWatchCard extends TcBase {
     this._ask++;
     this._err = null;
     if (q.length < 2 || !this._cat) {
+      if (this._nameDone) this._nameDone(false);
       this._found = null;
       this._busy = false;
       if (!this._movies) this._load(true);
       return;
     }
     const top = rankTitles(q, this._cat.known(), this._stg.watch, Math.max(0.6, titleFloor(readIntent(q)))).slice(0, 40).map((r) => r.m);
-    this._found = { q, top, about: [], label: '', t: true, a: true };
+    const names = !!this._ppl && this._ppl.on && q.length >= 4;
+    /* The title search waits on this before it spends lookups repairing a "misspelling" that is really somebody's name. */
+    if (this._nameDone) this._nameDone(false);
+    this._isName = names ? new Promise((done) => (this._nameDone = done)) : Promise.resolve(false);
+    this._found = { q, top, best: 0, about: [], label: '', who: null, cast: [], pnote: '', t: true, a: true, p: names };
     this._qTimer = setTimeout(() => this._find(q), 250);
-    this._aTimer = setTimeout(() => this._findAbout(q), 650);
+    this._aTimer = setTimeout(() => {
+      this._findAbout(q);
+      if (names) this._findPeople(q);
+    }, 650);
     const wall = this.renderRoot.querySelector('.wall');
     if (wall) wall.scrollTop = 0;
   }
@@ -143,15 +156,16 @@ class TheaterWatchCard extends TcBase {
     const show = (extra) => {
       if (ask !== this._ask) return -1;
       const ranked = rankTitles(q, [...extra, ...this._cat.known()], W, titleFloor(intent)).slice(0, 40);
-      this._found = { ...this._found, top: ranked.map((r) => r.m) };
-      return ranked[0] ? ranked[0].score : 0;
+      const best = ranked[0] ? ranked[0].score : 0;
+      this._found = { ...this._found, top: ranked.map((r) => r.m), best };
+      return best;
     };
     try {
       const first = (await this._cat.search(q)).movies;
       const best = show(first);
       if (best < 0) return;
       /* Nothing close: most likely a slip of the fingers. Ask again with the words cut short, then let the matching sort it out. */
-      if (best < 0.8 && worthRetry(intent)) {
+      if (best < 0.8 && worthRetry(intent) && !(await this._isName) && ask === this._ask) {
         const more = await Promise.all(shorten(q).map((v) => this._cat.search(v).then((r) => r.movies, () => [])));
         if (show([...first, ...more.flat()]) < 0) return;
       }
@@ -173,6 +187,28 @@ class TheaterWatchCard extends TcBase {
       }
     }
     if (ask === this._ask) this._found = { ...this._found, about, label: about.length ? intent.label : '', a: false };
+  }
+  /* A name in the search box: TMDB says whose it is and which movies they are known for, and the catalog says where those play. */
+  async _findPeople(q) {
+    const ask = this._ask;
+    const mine = () => ask === this._ask;
+    const done = this._nameDone;
+    try {
+      const hit = await this._ppl.lookup(q);
+      done(!!hit);
+      if (!mine()) return;
+      if (hit) {
+        this._found = { ...this._found, who: { label: hit.label, score: hit.person.score } };
+        const ids = hit.films.slice(0, PEOPLE_MOST).map((f) => f.tmdb);
+        const cast = await this._cat.byTmdb(ids, (part) => mine() && (this._found = { ...this._found, cast: part }));
+        if (mine()) this._found = { ...this._found, cast };
+      }
+    } catch (e) {
+      /* A refused key is worth a line, since the search would otherwise just seem not to know anybody. */
+      if (mine() && e instanceof PeopleError && e.code === 'key') this._found = { ...this._found, pnote: 'Search by actor is off: TMDB did not accept its key. Check it under Settings, Watch.' };
+    }
+    done(false);
+    if (mine()) this._found = { ...this._found, p: false };
   }
   _clearSearch() {
     this._search('');
@@ -384,10 +420,19 @@ class TheaterWatchCard extends TcBase {
     const mine = W.services.filter((s) => SERVICES[s]);
     const F = this._q.trim().length >= 2 ? this._found : null;
     const searching = !!F;
-    const list = F ? F.top : this._movies || [];
-    const inTop = new Set(list.map((m) => m.id));
-    const about = F ? F.about.filter((m) => !inTop.has(m.id)) : [];
-    const waiting = F ? F.t || F.a : this._busy;
+    /* A name typed in full puts that person's movies first; otherwise titles lead and the other groups follow. */
+    const who = F && F.who && F.cast.length ? F.who : null;
+    const lead = !!who && who.score >= 0.95 && F.best < 1;
+    const shown = new Set();
+    const fresh = (ms) => ms.filter((m) => !shown.has(m.id) && shown.add(m.id));
+    const cast0 = who && lead ? fresh(F.cast) : [];
+    const list = fresh(F ? F.top : this._movies || []);
+    const cast = who && !lead ? fresh(F.cast) : cast0;
+    /* Once a name is recognised, movies that merely mention it are noise. */
+    const about = F && !(who && F.label.startsWith('About')) ? fresh(F.about) : [];
+    const waiting = F ? F.t || F.a || F.p : this._busy;
+    const any = list.length || about.length || cast.length;
+    const group = (label, ms) => (ms.length ? html`<p class="grp">${label}</p>${ms.map((m) => this._renderPoster(m))}` : nothing);
     return html`
       <div class="bar1">
         <div class="seg" role="group" aria-label="Service">
@@ -412,15 +457,19 @@ class TheaterWatchCard extends TcBase {
           </div>`
         : nothing}
       <div class="wall" aria-busy=${waiting}>
-        ${!list.length && !about.length && waiting ? Array.from({ length: 14 }, () => html`<div class="pc ghost"></div>`) : nothing}
-        ${!list.length && !about.length && !waiting && !this._err
+        ${!any && waiting ? Array.from({ length: 14 }, () => html`<div class="pc ghost"></div>`) : nothing}
+        ${!any && !waiting && !this._err
           ? html`<p class="empty">${searching ? `Nothing found for "${this._q.trim()}". Try fewer words, or a kind of movie such as "funny 90s".` : !mine.length ? 'No services are switched on. Choose yours under Settings, Watch.' : 'Nothing to show for this choice.'}</p>`
           : nothing}
+        ${lead ? group(who.label, cast) : nothing}
+        ${lead && list.length ? html`<p class="grp">Titles</p>` : nothing}
         ${list.map((m) => this._renderPoster(m))}
-        ${about.length ? html`<p class="grp">${F.label}</p>${about.map((m) => this._renderPoster(m))}` : nothing}
+        ${who && !lead ? group(who.label, cast) : nothing}
+        ${group(F ? F.label : '', about)}
+        ${F && F.pnote ? html`<p class="grp note-line">${F.pnote}</p>` : nothing}
         ${!searching && this._next && list.length ? html`<button class="more" ?disabled=${this._busy} @click=${() => this._load(false)}>${this._busy ? 'Loading' : 'Show more'}</button>` : nothing}
       </div>
-      ${list.length || about.length ? html`<p class="legend"><span class="tag inc">Service</span> included with what you have <span class="tag pay">Rent $</span> costs extra on ${STORE_NAME}${(W.owned || []).length ? html` <span class="tag own">Owned</span> yours already` : nothing}</p>` : nothing}
+      ${any ? html`<p class="legend"><span class="tag inc">Service</span> included with what you have <span class="tag pay">Rent $</span> costs extra on ${STORE_NAME}${(W.owned || []).length ? html` <span class="tag own">Owned</span> yours already` : nothing}</p>` : nothing}
     `;
   }
   _renderPoster(m) {
@@ -633,8 +682,8 @@ class TheaterWatchCard extends TcBase {
     </div>`;
   }
   _movieOf(run) {
-    const F = this._found || { top: [], about: [] };
-    return [...(this._movies || []), ...F.top, ...F.about].find((m) => m.id === run.id) || { id: run.id, title: run.title, poster: run.poster, opts: [run.opt, ...(run.tv ? [{ service: 'apple', type: 'buy', link: run.tv }] : [])] };
+    const F = this._found || { top: [], about: [], cast: [] };
+    return [...(this._movies || []), ...F.top, ...F.about, ...(F.cast || [])].find((m) => m.id === run.id) || { id: run.id, title: run.title, poster: run.poster, opts: [run.opt, ...(run.tv ? [{ service: 'apple', type: 'buy', link: run.tv }] : [])] };
   }
 }
 

@@ -331,11 +331,52 @@ export class Catalog {
     return { movies: (Array.isArray(r) ? r : r.shows || []).map((s) => toMovie(s, this.country)), next: '' };
   }
 
+  /* Where each of a list of movies plays, given their TMDB numbers, in the same order. A movie the catalog does not
+     have is left out. They are asked for a few at a time and handed to onPart as they arrive. */
+  async byTmdb(ids, onPart) {
+    const want = (ids || []).map(String).filter(Boolean);
+    if (!want.length) return [];
+    const id = hash(`tmdb:${this.country}:${want.join(',')}`);
+    const hit = this._read(id);
+    if (hit) return hit.map((s) => toMovie(s, this.country));
+    const got = [];
+    let failed = null;
+    for (let i = 0; i < want.length; i += 4) {
+      const part = await Promise.all(
+        want.slice(i, i + 4).map((n) =>
+          this._ask(`/shows/movie/${encodeURIComponent(n)}`, `country=${encodeURIComponent(this.country)}&series_granularity=show`).then(
+            (s) => (s && s.id != null && s.title ? slimShow(s, this.country) : null),
+            (e) => {
+              if (e.code !== 'api') failed = e;
+              return null;
+            }
+          )
+        )
+      );
+      got.push(...part.filter(Boolean));
+      if (failed) break;
+      if (onPart) onPart(got.map((s) => toMovie(s, this.country)));
+    }
+    /* A list cut short by trouble is not remembered, so the next try asks again. */
+    if (failed && !got.length) throw failed;
+    if (!failed) this._write(id, got);
+    return got.map((s) => toMovie(s, this.country));
+  }
+
   async _get(path, query) {
     const qs = Object.keys(query).sort().map((k) => `${k}=${encodeURIComponent(query[k])}`).join('&');
     const id = hash(`${path}?${qs}`);
     const hit = this._read(id);
     if (hit) return hit;
+    const data = await this._ask(path, qs);
+    /* Only what the wall needs is kept, already cut down. */
+    const slim = Array.isArray(data) ? data.map((s) => slimShow(s, this.country)) : { ...data, shows: (data.shows || []).map((s) => slimShow(s, this.country)) };
+    this._write(id, slim);
+    return slim;
+  }
+
+  /* One request to the catalog, with its troubles put into plain words. Nothing is remembered here. */
+  async _ask(path, qs) {
     if (!this.key) throw new CatalogError('key', SAY.key);
     const rapid = isRapid(this.key);
     const url = `${rapid ? `https://${RAPID_HOST}` : DIRECT}${path}?${qs}`;
@@ -358,16 +399,11 @@ export class Catalog {
       } catch (_) {}
       throw new CatalogError('api', more ? `${SAY.api} It said: ${String(more).slice(0, 120)}` : SAY.api);
     }
-    let data;
     try {
-      data = await res.json();
+      return await res.json();
     } catch (_) {
       throw new CatalogError('api', SAY.api);
     }
-    /* Only what the wall needs is kept, already cut down. */
-    const slim = Array.isArray(data) ? data.map((s) => slimShow(s, this.country)) : { ...data, shows: (data.shows || []).map((s) => slimShow(s, this.country)) };
-    this._write(id, slim);
-    return slim;
   }
 
   _read(id) {
