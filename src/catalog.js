@@ -161,12 +161,21 @@ const hash = (s) => {
   return h.toString(36);
 };
 
+/* Some browsers refuse storage outright, in private tabs or inside a frame. The wall then simply remembers less. */
+const browserStore = () => {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch (_) {
+    return null;
+  }
+};
+
 export class Catalog {
   constructor(key, { country = 'us', fetcher, storage, now } = {}) {
     this.key = String(key || '').trim();
     this.country = country;
     this._fetch = fetcher || ((...a) => fetch(...a));
-    this._store = storage === undefined ? (typeof localStorage !== 'undefined' ? localStorage : null) : storage;
+    this._store = storage === undefined ? browserStore() : storage;
     this._now = now || (() => Date.now());
     this._mem = new Map();
   }
