@@ -638,6 +638,58 @@ export const extra = css`
     bottom: 60px;
     width: min(320px, calc(100% - 28px));
   }
+  /* A room with more inputs than fit side by side shows the one it is on, and opens a list. */
+  .tv.inp {
+    flex: 1;
+    width: auto;
+    max-width: none;
+    min-height: 44px;
+    justify-content: space-between;
+    color: var(--ink-2);
+  }
+  .tv.inp b {
+    font-size: 15.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .zone .insheet {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+    max-height: calc(100% - 48px);
+    width: min(360px, calc(100% - 28px));
+    display: flex;
+    flex-direction: column;
+  }
+  .inlist {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .inrow {
+    flex: 0 0 auto;
+    min-height: 46px;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: var(--key);
+    text-align: left;
+    font-size: 16px;
+    font-weight: 550;
+    color: var(--ink);
+  }
+  .inrow[aria-pressed='true'] {
+    background: var(--ink);
+    color: #0a0a0a;
+  }
+  .noin {
+    flex: 1;
+    align-self: center;
+  }
 
   @container tcc (min-width: 900px) {
     .root.tab {

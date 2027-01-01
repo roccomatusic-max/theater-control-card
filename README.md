@@ -26,7 +26,7 @@ Control screens for a home theater in Home Assistant. One card file gives you fi
 4. Open the **Settings** tab of the new dashboard, go to **System**, and tap **Set up**. This creates the script, rule and helper the screens need. It needs an admin login.
 5. Under **Devices**, choose the projector, receiver, Apple TV and music player.
 6. Under **Lighting**, choose the lights for each group, then tap **Place lights**.
-7. Under **Basement**, set up the rooms.
+7. Under **Basement**, set up the rooms, then name the audio controller's inputs under **Audio inputs** so every room can switch between them.
 
 ## Updating
 

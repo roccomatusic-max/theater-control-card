@@ -8,6 +8,7 @@ import { devicesAt, setPower } from './devices.js';
 import { Notes, noteCss } from './notes.js';
 import './slider.js';
 import { ArtLoader } from './art.js';
+import { roomInputs, inputName, musicInput } from './inputs.js';
 
 const DEFAULTS = {
   title: 'Basement',
@@ -23,7 +24,6 @@ const DEFAULTS = {
     { name: 'Game day', detail: 'One channel on every TV, sound in every room', script: 'script.basement_game_day' },
   ],
 };
-const STATUS = { Music: 'Playing music', Theater: 'Sound from the theater' };
 
 class TheaterBasementCard extends TcBase {
   static properties = { ...TcBase.properties, _sheet: { state: true }, _holding: { state: true } };
@@ -62,6 +62,7 @@ class TheaterBasementCard extends TcBase {
     this._music = st.legacy ? st.saved.entities && st.saved.entities.music : st.entities.music;
     this._legacy = st.legacy;
     this._muteSkip = st.basement.muteSkip || [];
+    this._B = st.basement;
     this._rewatch();
   }
 
@@ -70,10 +71,16 @@ class TheaterBasementCard extends TcBase {
     const v = s && s.attributes.volume_level != null ? Math.round(s.attributes.volume_level * 100) : 0;
     return this._optGet(`v:${r.zone}`, v);
   }
-  _srcKey(r) {
+  /* The audio inputs as Settings has them, over the rooms on screen. */
+  _bs() {
+    return { ...(this._B || {}), rooms: this._rooms };
+  }
+  _inputs(r) {
+    return roomInputs(r, this._bs(), this._hass.states);
+  }
+  _src(r) {
     const s = this._st(r.zone);
-    const cur = s && s.attributes.source;
-    return Object.keys(r.sources || {}).find((k) => r.sources[k] === cur) || '';
+    return (s && s.attributes.source) || '';
   }
   _setVol(r, v, final) {
     v = Math.min(v, r.limit || 100);
@@ -91,17 +98,18 @@ class TheaterBasementCard extends TcBase {
     this._expect(r.zone, (s) => this._isOn(s) === !on, r.name, () => this._power(r));
   }
   /* Each source keeps its own volume per room, so switching never jumps to a loud level. */
-  _source(r, key) {
+  _source(r, src) {
     this._haptic();
-    const from = this._srcKey(r);
+    const from = this._src(r);
+    if (from === src) return;
     const mem = { ...(this._data.vol || {}) };
     const mine = { ...(mem[r.zone] || {}) };
     if (from) mine[from] = this._vol(r);
     mem[r.zone] = mine;
     this._saveData({ vol: mem });
-    this._call('media_player', 'select_source', { entity_id: r.zone, source: r.sources[key] });
-    if (mine[key] != null) this._setVol(r, mine[key], true);
-    this._expect(r.zone, (s) => s.attributes.source === r.sources[key], r.name, () => this._source(r, key));
+    this._call('media_player', 'select_source', { entity_id: r.zone, source: src });
+    if (mine[src] != null) this._setVol(r, mine[src], true);
+    this._expect(r.zone, (s) => s.attributes.source === src, r.name, () => this._source(r, src));
   }
   _zonesOn() {
     return this._rooms.filter((r) => this._isOn(this._st(r.zone)));
@@ -212,10 +220,11 @@ class TheaterBasementCard extends TcBase {
     const playing = m && m.state === 'playing';
     const pic = live && m.attributes.entity_picture;
     const url = this._art.get(pic ? (this._hass.hassUrl ? this._hass.hassUrl(pic) : pic) : '');
+    const mi = musicInput(this._bs(), this._hass.states);
     const rooms = this._zonesOn()
-      .filter((r) => this._srcKey(r) === 'Music')
+      .filter((r) => mi && this._src(r) === mi)
       .map((r) => r.name);
-    const where = rooms.length ? `Playing in ${rooms.length > 1 ? `${rooms.slice(0, -1).join(', ')} and ${rooms[rooms.length - 1]}` : rooms[0]}` : 'No room is set to Music';
+    const where = rooms.length ? `Playing in ${rooms.length > 1 ? `${rooms.slice(0, -1).join(', ')} and ${rooms[rooms.length - 1]}` : rooms[0]}` : mi ? `No room is set to ${inputName(this._bs(), mi)}` : '';
     const cmd = (s) => () => {
       this._haptic();
       this._call('media_player', s, { entity_id: musicId });
@@ -241,12 +250,17 @@ class TheaterBasementCard extends TcBase {
   _renderZone(r) {
     const s = this._st(r.zone);
     const on = this._isOn(s);
-    const key = this._srcKey(r);
+    const cur = this._src(r);
+    const ins = s ? this._inputs(r) : [];
+    const curName = cur ? inputName(this._bs(), cur) : '';
     const vol = this._vol(r);
     const muted = on && s.attributes.is_volume_muted;
-    const status = !s ? 'Not chosen' : !this._up(s) ? 'Offline' : !on ? 'Off' : muted ? 'Muted' : key === 'TV' && r.tv ? `Sound from the ${r.tv.name}` : STATUS[key] || 'On';
+    const status = !s ? 'Not chosen' : !this._up(s) ? 'Offline' : !on ? 'Off' : muted ? 'Muted' : !cur ? 'On' : cur === musicInput(this._bs(), this._hass.states) ? 'Playing music' : `Listening to ${curName}`;
     const tvS = r.tv && this._st(r.tv.entity);
-    const open = this._sheet && this._sheet.zone === r.zone;
+    const open = this._sheet && this._sheet.zone === r.zone && !this._sheet.inputs;
+    const pick = this._sheet && this._sheet.zone === r.zone && this._sheet.inputs;
+    /* A few inputs sit side by side. More than fit open as a list instead. */
+    const few = ins.length <= (r.tv ? 3 : 4);
     /* A room that is off folds to one line, so the rooms that are playing get the space. */
     if (!on) {
       return html`<div class="zone off">
@@ -280,9 +294,16 @@ class TheaterBasementCard extends TcBase {
         <div class="bar-label lit"><span class="vico">${muted ? icons.mute(20) : icons.volume(20)}</span><span>${vol}</span></div>
       </theater-control-slider>
       <div class="zb">
-        <div class="seg" role="group" aria-label=${`${r.name} listens to`}>
-          ${Object.keys(r.sources || {}).map((k) => html`<button aria-pressed=${on && key === k} ?disabled=${!on} @click=${() => this._source(r, k)}>${k}</button>`)}
-        </div>
+        ${!ins.length
+          ? html`<p class="sub noin">This zone lists no inputs. Add them in Settings, under Basement.</p>`
+          : few
+            ? html`<div class="seg" role="group" aria-label=${`${r.name} listens to`}>
+                ${ins.map((x) => html`<button aria-pressed=${cur === x.source} @click=${() => this._source(r, x.source)}>${x.name}</button>`)}
+              </div>`
+            : html`<button class="tv inp" aria-haspopup="dialog" aria-label=${`${r.name} input. ${curName || 'None chosen'}`} @click=${() => (this._sheet = pick ? null : { zone: r.zone, inputs: true })}>
+                <span class="tvt"><small>Input</small><b>${curName || 'Choose'}</b></span>
+                ${icons.down(20)}
+              </button>`}
         ${r.tv
           ? html`<button class="tv ${this._isOn(tvS) ? 'on' : ''}" @click=${() => (this._sheet = open ? null : { zone: r.zone })}>
               ${icons.tv(22)}
@@ -290,8 +311,29 @@ class TheaterBasementCard extends TcBase {
             </button>`
           : nothing}
       </div>
-      ${open ? this._renderTvSheet(r, tvS) : nothing}
+      ${open ? this._renderTvSheet(r, tvS) : nothing} ${pick ? this._renderInputSheet(r, ins, cur) : nothing}
     </div>`;
+  }
+
+  _renderInputSheet(r, ins, cur) {
+    return html`<div class="veil2" style="background:none" @click=${() => (this._sheet = null)}></div>
+      <div class="sheet tvsheet insheet" role="dialog" aria-label=${`${r.name} input`}>
+        <p class="sheet-title">${r.name} listens to</p>
+        <div class="inlist">
+          ${ins.map(
+            (x) => html`<button
+              class="inrow"
+              aria-pressed=${cur === x.source}
+              @click=${() => {
+                this._sheet = null;
+                this._source(r, x.source);
+              }}
+            >
+              ${x.name}
+            </button>`
+          )}
+        </div>
+      </div>`;
   }
 
   _renderTvSheet(r, tvS) {

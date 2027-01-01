@@ -73,6 +73,10 @@
   S['media_player.theater_receiver'].attributes.source_list = ['Apple TV', 'Game', 'Media Player', 'Phono'];
   /* The preview starts like a fresh install: no theater.yaml. Add ?legacy to the address to start with it. */
   const LEGACY = location.search.includes('legacy');
+  /* A matrix audio controller names its inputs by number. The old theater.yaml setup keeps its made-up names and lists none. */
+  const ZIN = { Music: 'Source 1', Theater: 'Source 2', 'Frame TV': 'Source 3', 'Gym TV': 'Source 4', 'Outdoor TV': 'Source 5' };
+  const zs = (n) => (LEGACY ? n : ZIN[n] || n);
+  if (!LEGACY) Object.keys(S).filter((id) => id.startsWith('media_player.lync_')).forEach((id) => { const a = S[id].attributes; a.source_list = [1, 2, 3, 4, 5, 6].map((n) => 'Source ' + n); a.source = zs(a.source || 'Music'); });
   if (!LEGACY) ['script.theater_movie_night', 'script.theater_gaming', 'script.theater_intermission', 'script.theater_all_off', 'script.theater_scene', 'input_select.theater_mode', 'input_boolean.theater_follow_movie', 'input_number.theater_follow_play', 'input_number.theater_follow_pause', 'input_number.theater_follow_fade', 'input_text.theater_scene'].forEach((id) => delete S[id]);
   let CFG = {};
   try { CFG = JSON.parse(localStorage.getItem('tcc-preview-cfg')) || {}; } catch (e) {}
@@ -108,12 +112,15 @@
     entities: { projector: 'media_player.theater_projector', receiver: 'media_player.theater_receiver', player: 'media_player.theater_apple_tv', remote: 'remote.theater_apple_tv', music: 'media_player.basement_music' },
     lighting: { columns: { left: colIds('l'), center: colIds('c'), right: colIds('r') }, wall: ['light.theater_sconces'], entry: ['light.theater_entry_sconces'] },
     basement: { rooms: [
-      { id: 'kitchen', name: 'Kitchen', zone: 'media_player.lync_kitchen', limit: 60, tv: null, sources: { Music: 'Music', Theater: 'Theater' } },
-      { id: 'dining', name: 'Dining and dry bar', zone: 'media_player.lync_dining', limit: 60, tv: { name: 'Frame TV', entity: 'media_player.frame_tv' }, sources: { Music: 'Music', TV: 'Frame TV', Theater: 'Theater' } },
-      { id: 'gym', name: 'Gym', zone: 'media_player.lync_gym', limit: 70, tv: { name: 'Gym TV', entity: 'media_player.gym_tv' }, sources: { Music: 'Music', TV: 'Gym TV', Theater: 'Theater' } },
-      { id: 'patio', name: 'Patio', zone: 'media_player.lync_patio', limit: 50, tv: { name: 'Outdoor TV', entity: 'media_player.outdoor_tv' }, sources: { Music: 'Music', TV: 'Outdoor TV', Theater: 'Theater' } },
-    ] },
+      { id: 'kitchen', name: 'Kitchen', zone: 'media_player.lync_kitchen', limit: 60, tv: null, skip: ['Source 3', 'Source 4', 'Source 5'] },
+      { id: 'dining', name: 'Dining and dry bar', zone: 'media_player.lync_dining', limit: 60, tv: { name: 'Frame TV', entity: 'media_player.frame_tv' }, skip: ['Source 4', 'Source 5'] },
+      { id: 'gym', name: 'Gym', zone: 'media_player.lync_gym', limit: 70, tv: { name: 'Gym TV', entity: 'media_player.gym_tv' }, skip: ['Source 3', 'Source 5'] },
+      { id: 'patio', name: 'Patio', zone: 'media_player.lync_patio', limit: 50, tv: { name: 'Outdoor TV', entity: 'media_player.outdoor_tv' } },
+    ],
+    /* Add ?rawinputs to the address to see the rooms before any input has been named. */
+    inputs: location.search.includes('rawinputs') ? [] : [{ source: 'Source 1', name: 'Sonos' }, { source: 'Source 2', name: 'Theater' }, { source: 'Source 3', name: 'Frame TV' }, { source: 'Source 4', name: 'Gym TV' }, { source: 'Source 5', name: 'Outdoor TV' }] },
   } };
+  if (location.search.includes('rawinputs')) DEMO.settings.basement.rooms.forEach((r) => delete r.skip);
   let userData = null;
   try { userData = JSON.parse(localStorage.getItem('tcc-preview-data')); } catch (e) {}
   if (!userData) userData = location.search.includes('empty') || LEGACY ? {} : DEMO;
@@ -195,8 +202,8 @@
     'script.theater_gaming': () => { set('media_player.theater_projector', 'on'); set('media_player.theater_receiver', 'on', { source: 'Game', sound_mode: 'STEREO', sound_mode_raw: 'STEREO' }); lights(0, 30, 20); set(ATV, 'idle', { media_title: undefined, entity_picture: undefined }); set('input_select.theater_mode', 'Gaming'); },
     'script.theater_intermission': () => { play(false); lights(40, 60, 60); set('input_select.theater_mode', 'Intermission'); },
     'script.theater_all_off': () => { set('media_player.theater_projector', 'off'); set('media_player.theater_receiver', 'off', { is_volume_muted: false }); set(ATV, 'standby', { media_title: undefined, entity_picture: undefined }); lights(70, 50, 50); set('input_select.theater_mode', 'Off'); },
-    'script.basement_music_everywhere': () => zones.forEach((z) => set(z, 'on', { source: 'Music' })),
-    'script.basement_game_day': () => { zones.forEach((z) => set(z, 'on', { source: z.includes('kitchen') ? 'Theater' : S[z].attributes.source })); ['frame_tv', 'gym_tv', 'outdoor_tv'].forEach((t) => set(`media_player.${t}`, 'on', { source: 'cable', media_title: undefined, app_name: undefined })); set('media_player.lync_dining', 'on', { source: 'Frame TV' }); set('media_player.lync_gym', 'on', { source: 'Gym TV' }); set('media_player.lync_patio', 'on', { source: 'Outdoor TV' }); },
+    'script.basement_music_everywhere': () => zones.forEach((z) => set(z, 'on', { source: zs('Music') })),
+    'script.basement_game_day': () => { zones.forEach((z) => set(z, 'on', { source: z.includes('kitchen') ? zs('Theater') : S[z].attributes.source })); ['frame_tv', 'gym_tv', 'outdoor_tv'].forEach((t) => set(`media_player.${t}`, 'on', { source: 'cable', media_title: undefined, app_name: undefined })); set('media_player.lync_dining', 'on', { source: zs('Frame TV') }); set('media_player.lync_gym', 'on', { source: zs('Gym TV') }); set('media_player.lync_patio', 'on', { source: zs('Outdoor TV') }); },
   };
   const helperSave = (id) => { if (CFG.__helpers && CFG.__helpers[id]) { CFG.__helpers[id] = { state: S[id].state, attributes: S[id].attributes }; saveCfg(); } };
   function callService(domain, service, data) {

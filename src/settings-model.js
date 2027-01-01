@@ -62,6 +62,9 @@ export const SET_DEFAULTS = {
       { id: 'patio', name: 'Patio', zone: 'media_player.lync_patio', limit: 50, tv: { name: 'Outdoor TV', entity: 'media_player.outdoor_tv' }, sources: { Music: 'Music', TV: 'Outdoor TV', Theater: 'Theater' } },
     ],
     muteSkip: [],
+    /* The audio controller's inputs you have named: { source: its name on the controller, name: what you call it }. */
+    inputs: [],
+    musicInput: '',
   },
   lock: { settings: false },
   messages: {

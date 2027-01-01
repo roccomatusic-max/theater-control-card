@@ -13,6 +13,7 @@ import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
 import { VERSION } from './version.js';
+import { namedInputs, reportedInputs, musicInput, inputName } from './inputs.js';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],
@@ -726,6 +727,34 @@ class TheaterSettingsCard extends TcBase {
       setRooms(a);
     };
     const usedZones = rooms.map((r) => r.zone);
+    /* The controller's inputs. Names come straight from the zones, so one can never be mistyped. */
+    const ST = this._hass.states;
+    const ins = namedInputs(B);
+    const rep = reportedInputs(B, ST);
+    const free = rep.filter((s) => !ins.some((x) => x.source === s));
+    const setIns = (a) => this._put('basement', 'inputs', a);
+    const moveIn = (i, by) => {
+      const a = [...ins];
+      const [x] = a.splice(i, 1);
+      a.splice(i + by, 0, x);
+      setIns(a);
+    };
+    const onNow = (src) => {
+      const n = rooms.filter((r) => this._isOn(this._st(r.zone)) && this._st(r.zone).attributes.source === src).map((r) => r.name);
+      return n.length ? `${n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]} are` : `${n[0]} is`} on this now` : '';
+    };
+    const pickSrc = (title, current, from, done) => this._opts({ title, options: from.map((x) => [x, x, onNow(x)]), selected: current ? [current] : [], hint: 'These are the inputs your audio controller reports to Home Assistant.', done });
+    /* Pointing a name at another input carries the rooms that leave it out, and the music choice, along with it. */
+    const repoint = (i, v) => {
+      const old = ins[i].source;
+      if (!v || v === old) return;
+      setIns(ins.map((x, j) => (j === i ? { ...x, source: v } : x)));
+      if (rooms.some((r) => (r.skip || []).includes(old))) setRooms(rooms.map((r) => ((r.skip || []).includes(old) ? { ...r, skip: r.skip.map((s) => (s === old ? v : s)) } : r)));
+      if (B.musicInput === old) this._put('basement', 'musicInput', v);
+    };
+    const addIn = (src) => src && this._askText(`What is plugged into ${src}?`, '', (name) => setIns([...namedInputs(this.d.basement), { source: src, name: name || src }]), 'Sonos, Theater, Frame TV');
+    const mi = musicInput(B, ST);
+    const miPool = ins.length ? ins.map((x) => [x.source, x.name]) : rep.map((x) => [x, x]);
     return html`${this._card(
         'Rooms',
         ...rooms.map((r, i) =>
@@ -751,12 +780,40 @@ class TheaterSettingsCard extends TcBase {
                 domains: ['media_player'],
                 multi: false,
                 hide: usedZones,
-                done: (ids) => ids[0] && this._askText('Name the room', this._name(ids[0]), (name) => setRooms([...this.d.basement.rooms, { id: `r${Date.now()}`, name, zone: ids[0], limit: 60, tv: null, sources: { Music: 'Music', Theater: 'Theater' } }])),
+                done: (ids) => ids[0] && this._askText('Name the room', this._name(ids[0]), (name) => setRooms([...this.d.basement.rooms, { id: `r${Date.now()}`, name, zone: ids[0], limit: 60, tv: null }])),
               })}
           >
             Add
           </button>`
         )
+      )}
+      ${this._card(
+        'Audio inputs',
+        ...ins.map((x, i) =>
+          this._row(
+            x.name,
+            !rep.length ? `Controller input: ${x.source}` : rep.includes(x.source) ? `Controller input: ${x.source}${onNow(x.source) ? `. ${onNow(x.source)}.` : ''}` : `"${x.source}" is not an input on this controller. Tap Input to fix it.`,
+            html`<button class="val sq" aria-label="Move up" ?disabled=${i === 0} @click=${() => moveIn(i, -1)}>${icons.up(18)}</button>
+              <button class="val sq" aria-label="Move down" ?disabled=${i === ins.length - 1} @click=${() => moveIn(i, 1)}>${icons.down(18)}</button>
+              <button class="val ${rep.length && !rep.includes(x.source) ? 'go' : ''}" ?disabled=${!rep.length} @click=${() => pickSrc(`Controller input for ${x.name}`, x.source, [...new Set([x.source, ...free])].filter((s) => rep.includes(s)), (v) => repoint(i, v))}>Input</button>
+              <button class="val" @click=${() => this._askText('Input name', x.name, (v) => setIns(ins.map((y, j) => (j === i ? { ...y, name: v || y.source } : y))))}>Rename</button>
+              <button class="val red" @click=${() => setIns(ins.filter((_, j) => j !== i))}>Remove</button>`,
+            rep.length ? html`<span class="dot ${rep.includes(x.source) ? 'g' : 'o'}"></span>` : ''
+          )
+        ),
+        ins.length ? nothing : this._row('Nothing named yet', rep.length ? `Until you name one, every room offers all ${rep.length} controller inputs under the controller's own names.` : 'Name each input on the back of the audio controller, and every room can switch to it.'),
+        this._row(
+          'Name an input',
+          !rooms.length ? 'Add a room first' : !rep.length ? 'The audio controller is not listing its inputs, so type the name exactly as Home Assistant shows it' : free.length ? `${free.length} controller input${free.length > 1 ? 's' : ''} not named yet` : 'Every controller input has a name',
+          html`<button class="val go" ?disabled=${!rooms.length || (rep.length > 0 && !free.length)} @click=${() => (rep.length ? pickSrc('Which controller input?', '', free, addIn) : this._askText('Input name in Home Assistant', '', addIn, 'Source 1'))}>Add</button>`
+        ),
+        miPool.length
+          ? this._row(
+              'Music player input',
+              'Where the Sonos or other music player is plugged in. The Music panel uses it to say which rooms are playing.',
+              html`<button class="val ${mi ? '' : 'go'}" @click=${() => this._opts({ title: 'Which input is the music player?', options: miPool.map(([id, n]) => [id, n, onNow(id)]), selected: mi ? [mi] : [], done: (v) => v && this._put('basement', 'musicInput', v) })}>${mi ? inputName(B, mi) : 'Choose'}</button>`
+            )
+          : nothing
       )}
       ${this._card(
         'Mute all',
@@ -1014,12 +1071,22 @@ class TheaterSettingsCard extends TcBase {
         <div class="setrow"><span>Name</span><button class="val" @click=${() => this._askText('Room name', r.name, (v) => { upd({ name: v }); reopen(); })}>${r.name}</button></div>
         <div class="setrow"><span>Audio zone</span><button class="val" @click=${() => this._pick({ title: 'Choose the audio zone', crumb: `Basement, ${r.name}`, domains: ['media_player'], multi: false, selected: [r.zone], done: (ids) => { ids[0] && upd({ zone: ids[0] }); reopen(); } })}>${this._name(r.zone)}</button></div>
         <div class="setrow"><span>TV</span><div class="ctl">
-          <button class="val" @click=${() => this._pick({ title: 'Choose the TV', crumb: `Basement, ${r.name}`, domains: ['media_player'], multi: false, selected: r.tv ? [r.tv.entity] : [], done: (ids) => { if (ids[0]) { const nm = this._name(ids[0]); upd({ tv: { name: nm, entity: ids[0] }, sources: { Music: 'Music', TV: nm, Theater: 'Theater' } }); } reopen(); } })}>${r.tv ? r.tv.name : 'Choose'}</button>
-          ${r.tv ? html`<button class="val red" @click=${() => upd({ tv: null, sources: { Music: 'Music', Theater: 'Theater' } })}>No TV</button>` : nothing}</div></div>
+          <button class="val" @click=${() => this._pick({ title: 'Choose the TV', crumb: `Basement, ${r.name}`, domains: ['media_player'], multi: false, selected: r.tv ? [r.tv.entity] : [], done: (ids) => { if (ids[0]) { const nm = this._name(ids[0]); upd({ tv: { name: nm, entity: ids[0] } }); } reopen(); } })}>${r.tv ? r.tv.name : 'Choose'}</button>
+          ${r.tv ? html`<button class="val red" @click=${() => upd({ tv: null })}>No TV</button>` : nothing}</div></div>
         ${r.tv ? html`<div class="setrow"><span>Turn the TV on with<br /><small class="sub">${r.tv.onWith ? this._name(r.tv.onWith) : canPower(r.tv.entity, this._st(r.tv.entity), true) ? 'The TV itself. Nothing else needed.' : 'This TV does not accept a power-on command. Pick a script, switch or button that wakes it.'}</small></span><div class="ctl">
           <button class="val ${r.tv.onWith || canPower(r.tv.entity, this._st(r.tv.entity), true) ? '' : 'go'}" @click=${() => this._pick({ title: 'What turns this TV on?', crumb: `Basement, ${r.name}`, domains: HELPER_DOMAINS, multi: false, selected: r.tv.onWith ? [r.tv.onWith] : [], done: (ids) => { ids[0] && upd({ tv: { ...r.tv, onWith: ids[0] } }); reopen(); } })}>Choose</button>
           ${r.tv.onWith ? html`<button class="val red" @click=${() => upd({ tv: { ...r.tv, onWith: '' } })}>Clear</button>` : nothing}</div></div>` : nothing}
         <div class="setrow"><span>Volume limit</span><div class="ctl">${this._stepper(r.limit, (v) => upd({ limit: v }), { step: 5, min: 20, max: 100, label: 'Volume limit' })}</div></div>
+        ${(() => {
+          /* Every input shows in every room until one is left out here. */
+          const B = this.d.basement;
+          const zl = (this._st(r.zone) || { attributes: {} }).attributes.source_list;
+          const all = namedInputs(B).length ? namedInputs(B).map((x) => [x.source, x.name]) : (Array.isArray(zl) ? zl : []).map((x) => [x, x]);
+          const skip = r.skip || [];
+          if (!all.length) return nothing;
+          return html`<div class="setrow rin"><span>Inputs in this room<br /><small class="sub">Tap one to leave it out of ${r.name}</small></span>
+            <div class="chipset">${all.map(([id, n]) => { const on = !skip.includes(id); return html`<button class="chip2" aria-pressed=${on} @click=${() => upd({ skip: on ? [...skip, id] : skip.filter((x) => x !== id) })}>${n}</button>`; })}</div></div>`;
+        })()}
         <div class="btnrow"><button class="key go" @click=${close}>Done</button></div>`);
     }
     return nothing;
