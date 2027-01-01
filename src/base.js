@@ -22,17 +22,52 @@ function loadFonts() {
 }
 
 /* Settings that follow the person, not the device: kept in Home Assistant, with a local copy as fallback. */
-export async function loadData(hass) {
+const LOCAL = `tcc:${DATA_KEY}`;
+const whoIs = (hass) => (hass && hass.user && hass.user.id) || '';
+/* The settings this page saw last. A tab opened later draws from them at once. */
+let seen = null;
+const keep = (hass, data) => {
+  seen = data;
   try {
-    const r = await hass.callWS({ type: 'frontend/get_user_data', key: DATA_KEY });
-    if (r && r.value) return r.value;
+    localStorage.setItem(LOCAL, JSON.stringify(data));
+    localStorage.setItem(`${LOCAL}:who`, whoIs(hass));
   } catch (_) {}
+};
+/* Something to draw from before Home Assistant has answered: what this page saw last, or the copy this
+   device kept for the same person. Nothing at all on a device that has never loaded the settings. */
+export function seedData(hass) {
+  if (seen) return seen;
   try {
-    return JSON.parse(localStorage.getItem(`tcc:${DATA_KEY}`)) || {};
+    if (localStorage.getItem(`${LOCAL}:who`) !== whoIs(hass)) return null;
+    const d = JSON.parse(localStorage.getItem(LOCAL));
+    return d && typeof d === 'object' && Object.keys(d).length ? d : null;
   } catch (_) {
-    return {};
+    return null;
   }
 }
+/* ok is false only when Home Assistant did not answer, so "nothing saved" is never mistaken for "not loaded yet". */
+export async function askData(hass) {
+  let ok = false;
+  try {
+    const r = await hass.callWS({ type: 'frontend/get_user_data', key: DATA_KEY });
+    ok = true;
+    if (r && r.value) {
+      keep(hass, r.value);
+      return { data: r.value, ok };
+    }
+  } catch (_) {}
+  try {
+    return { data: JSON.parse(localStorage.getItem(LOCAL)) || {}, ok };
+  } catch (_) {
+    return { data: {}, ok };
+  }
+}
+export async function loadData(hass) {
+  return (await askData(hass)).data;
+}
+/* How often to ask again when Home Assistant does not answer, before drawing with what there is. */
+export const LOAD_TRIES = 4;
+export const LOAD_WAIT = 1500;
 /* A save changes only the keys it names, on top of whatever Home Assistant holds right now.
    Another screen that has been open for days can no longer write its old copy over newer settings. */
 export function mergeData(latest, patch) {
@@ -69,6 +104,10 @@ export function saveData(hass, patch, local) {
     try {
       localStorage.setItem(`tcc:${DATA_KEY}`, JSON.stringify(data));
     } catch (_) {}
+    seen = data;
+    try {
+      localStorage.setItem(`${LOCAL}:who`, whoIs(hass));
+    } catch (_) {}
     window.dispatchEvent(new CustomEvent('tcc-data', { detail: data }));
     let ok = true;
     try {
@@ -90,7 +129,7 @@ export function watchData(hass) {
   window.__tccWatch = true;
   try {
     Promise.resolve(
-      hass.connection.subscribeMessage((m) => m && m.value && window.dispatchEvent(new CustomEvent('tcc-data', { detail: m.value })), { type: 'frontend/subscribe_user_data', key: DATA_KEY })
+      hass.connection.subscribeMessage((m) => m && m.value && (keep(hass, m.value), window.dispatchEvent(new CustomEvent('tcc-data', { detail: m.value }))), { type: 'frontend/subscribe_user_data', key: DATA_KEY })
     ).catch(() => {});
   } catch (_) {}
 }
@@ -101,6 +140,7 @@ export class TcBase extends LitElement {
     _tick: { state: true },
     _toast: { state: true },
     _data: { state: true },
+    _loaded: { state: true },
   };
 
   constructor() {
@@ -111,9 +151,13 @@ export class TcBase extends LitElement {
     this._watched = [];
     this._sig = [];
     this._data = {};
+    this._loaded = false;
     this._toast = null;
     this._onResize = () => this._measure();
-    this._onData = (e) => (this._data = e.detail || {});
+    this._onData = (e) => {
+      this._data = e.detail || {};
+      this._loaded = true;
+    };
     this._onVisible = () => document.visibilityState === 'visible' && this._reload();
     loadFonts();
   }
@@ -123,6 +167,11 @@ export class TcBase extends LitElement {
     this._hass = hass;
     seeStates(hass.states);
     if (first) {
+      const seed = seedData(hass);
+      if (seed) {
+        this._data = seed;
+        this._loaded = true;
+      }
       this._setFor = null;
       this._reload();
       watchData(hass);
@@ -146,8 +195,17 @@ export class TcBase extends LitElement {
 
   async _reload() {
     if (!this._hass) return;
-    const data = await loadData(this._hass);
-    if (JSON.stringify(data) !== JSON.stringify(this._data)) this._data = data;
+    const r = await askData(this._hass);
+    if (JSON.stringify(r.data) !== JSON.stringify(this._data)) this._data = r.data;
+    if (this._loaded) return;
+    /* No answer and nothing kept on this device: ask a few more times before drawing a first-run screen. */
+    if (r.ok || Object.keys(r.data).length || (this._tries = (this._tries || 0) + 1) >= LOAD_TRIES) this._loaded = true;
+    else setTimeout(() => this._reload(), LOAD_WAIT);
+  }
+  /* Nothing is drawn until the saved settings are known, so a tab never shows "not set up" for a moment
+     to someone who set it up long ago. */
+  shouldUpdate() {
+    return this._loaded;
   }
   async _saveData(patch) {
     this._data = mergeData(this._data, patch);

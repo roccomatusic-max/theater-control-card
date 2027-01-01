@@ -5,7 +5,7 @@ import { icons } from './icons.js';
 import { styles } from './styles.js';
 import './slider.js';
 import { ArtLoader } from './art.js';
-import { loadData, saveData, watchData } from './base.js';
+import { askData, seedData, saveData, watchData, LOAD_TRIES, LOAD_WAIT } from './base.js';
 import { Notes, noteCss } from './notes.js';
 import { settingsOf, seeStates, sceneVars, sceneDetail, sceneChanges, allPlayers } from './settings-model.js';
 import { sceneCalls, devicesAt } from './devices.js';
@@ -136,6 +136,7 @@ class TheaterControlCard extends LitElement {
     _scrub: { state: true },
     _usual: { state: true },
     _data: { state: true },
+    _loaded: { state: true },
     _artAr: { state: true },
   };
 
@@ -271,7 +272,13 @@ class TheaterControlCard extends LitElement {
   }
   async _reloadData() {
     if (!this._hass) return;
-    const data = await loadData(this._hass);
+    const r = await askData(this._hass);
+    const data = r.data;
+    /* No answer and nothing kept on this device: ask a few more times before drawing "Set up needed". */
+    if (!this._loaded) {
+      if (r.ok || Object.keys(data).length || (this._tries = (this._tries || 0) + 1) >= LOAD_TRIES) this._loaded = true;
+      else setTimeout(() => this._reloadData(), LOAD_WAIT);
+    }
     if (JSON.stringify(data) === JSON.stringify(this._data) && this._applied) return;
     this._data = data;
     this._applied = true;
@@ -286,6 +293,16 @@ class TheaterControlCard extends LitElement {
     const first = !this._hass;
     this._hass = hass;
     seeStates(hass.states);
+    if (first) {
+      /* Draw at once from the settings this device saw last; Home Assistant's answer then corrects them. */
+      const seed = seedData(hass);
+      if (seed) {
+        this._data = seed;
+        this._applied = true;
+        this._loaded = true;
+        this._applySettings();
+      }
+    }
     this._notes.check(hass);
     this._syncPlayer(hass);
     if (first) {
@@ -319,6 +336,7 @@ class TheaterControlCard extends LitElement {
     window.addEventListener('resize', this._onResize);
     this._onData = (e) => {
       this._data = e.detail || {};
+      this._loaded = true;
       this._applySettings();
     };
     this._onVisible = () => document.visibilityState === 'visible' && this._reloadData();
@@ -343,6 +361,10 @@ class TheaterControlCard extends LitElement {
     clearTimeout(this._holdTimer);
     clearTimeout(this._mmHoldTimer);
     this._mmArt.stop();
+  }
+  /* Nothing is drawn until the saved settings are known, so "Set up needed" never shows for a moment. */
+  shouldUpdate() {
+    return !!this._loaded;
   }
   firstUpdated() {
     this._measure();

@@ -1,5 +1,5 @@
 import { html, svg, nothing } from 'lit';
-import { TcBase, watchData } from './base.js';
+import { TcBase, watchData, seedData } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra, settingsCss } from './extra.js';
@@ -91,6 +91,11 @@ class TheaterSettingsCard extends TcBase {
     this._hass = h;
     seeStates(h.states);
     if (first) {
+      const seed = seedData(h);
+      if (seed) {
+        this._data = seed;
+        this._loaded = true;
+      }
       this._setFor = null;
       watchData(h);
       this._reload().then(() => this._refreshParts());

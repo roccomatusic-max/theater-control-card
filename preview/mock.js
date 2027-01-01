@@ -117,8 +117,16 @@
   let userData = null;
   try { userData = JSON.parse(localStorage.getItem('tcc-preview-data')); } catch (e) {}
   if (!userData) userData = location.search.includes('empty') || LEGACY ? {} : DEMO;
+  const QS = new URLSearchParams(location.search);
+  const SLOW_DATA = +QS.get('slowdata') || 0;
+  const DATA_DOWN = Date.now() + (+QS.get('datadown') || 0);
   const callWS = (m) => {
-    if (m.type === 'frontend/get_user_data') return Promise.resolve({ value: JSON.parse(JSON.stringify(userData)) });
+    if (m.type === 'frontend/get_user_data') {
+      /* ?slowdata=1500 answers late and ?datadown=2500 refuses for that long, to try what a tab draws before its settings arrive. */
+      if (Date.now() < DATA_DOWN) return Promise.reject(new Error('not connected'));
+      const value = JSON.parse(JSON.stringify(userData));
+      return SLOW_DATA ? new Promise((res) => setTimeout(() => res({ value: JSON.parse(JSON.stringify(userData)) }), SLOW_DATA)) : Promise.resolve({ value });
+    }
     if (m.type === 'input_datetime/create') { const id = 'input_datetime.' + m.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'); CFG.__helpers = CFG.__helpers || {}; CFG.__helpers[id] = { state: '1970-01-01 00:00:00', attributes: { friendly_name: m.name, timestamp: 0 } }; S[id] = JSON.parse(JSON.stringify(CFG.__helpers[id])); saveCfg(); setTimeout(push, 60); return Promise.resolve({ id }); }
     if (m.type === 'history/history_during_period') {
       const n = Date.now() / 1000, d = 86400, out = {};
@@ -154,7 +162,7 @@
     const avg = CEIL.reduce((a, id) => a + (S[id].state === 'on' ? S[id].attributes.brightness || 255 : 0), 0) / CEIL.length;
     S['light.theater_ceiling'] = avg > 0 ? { state: 'on', attributes: { brightness: Math.round(avg) } } : { state: 'off', attributes: {} };
   };
-  const push = () => { syncCeiling(); const hass = { states: S, entities: ENT, devices: { dev_atv: { config_entries: ['entry_atv'] } }, services: SERVICES, config: { version: 'preview' }, user: { is_admin: true, name: 'upstairs' }, callService, callWS, callApi, hassUrl: (p) => p }; cards.forEach((c) => (c.hass = hass)); };
+  const push = () => { syncCeiling(); const hass = { states: S, entities: ENT, devices: { dev_atv: { config_entries: ['entry_atv'] } }, services: SERVICES, config: { version: 'preview' }, user: { id: 'preview-user', is_admin: true, name: 'upstairs' }, callService, callWS, callApi, hassUrl: (p) => p }; cards.forEach((c) => (c.hass = hass)); };
   const light1 = (id, pct, data) => {
     const extra = {};
     if (data && data.hs_color) Object.assign(extra, { color_mode: 'hs', hs_color: data.hs_color, rgb_color: hslRgb(data.hs_color[0], data.hs_color[1]), color_temp_kelvin: null });
