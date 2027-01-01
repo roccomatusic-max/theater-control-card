@@ -224,7 +224,7 @@ class TheaterBasementCard extends TcBase {
       <div class="spill ${url ? 'on' : ''}" style=${url ? `background-image:url("${url}")` : ''}></div>
       <div class="scrim"></div>
       <span class="app from">Music</span>
-      ${url ? html`<img class="art-sq" src=${url} alt="" />` : nothing}
+      ${url ? html`<div class="art-box"><img class="art-sq" src=${url} alt="" /></div>` : nothing}
       <div>
         <h2 class="title">${!m ? 'No music player chosen' : live ? m.attributes.media_title : 'Nothing playing'}</h2>
         ${live && (m.attributes.media_artist || m.attributes.media_album_name) ? html`<p class="sub" style="font-size:16px;color:var(--ink)">${m.attributes.media_artist || m.attributes.media_album_name}</p>` : nothing}
@@ -247,7 +247,20 @@ class TheaterBasementCard extends TcBase {
     const status = !s ? 'Not chosen' : !this._up(s) ? 'Offline' : !on ? 'Off' : muted ? 'Muted' : key === 'TV' && r.tv ? `Sound from the ${r.tv.name}` : STATUS[key] || 'On';
     const tvS = r.tv && this._st(r.tv.entity);
     const open = this._sheet && this._sheet.zone === r.zone;
-    return html`<div class="zone ${on ? '' : 'off'}">
+    /* A room that is off folds to one line, so the rooms that are playing get the space. */
+    if (!on) {
+      return html`<div class="zone off">
+        <div class="zl">
+          <div><b class="zn">${r.name}</b><small>${status}${r.tv && tvS ? `. ${r.tv.name} ${this._isOn(tvS) ? 'on' : 'off'}` : ''}</small></div>
+          <span class="zr">
+            ${r.tv ? html`<button class="tv mini ${this._isOn(tvS) ? 'on' : ''}" aria-label=${`${r.tv.name}. ${this._tvText(r.tv)}`} aria-haspopup="dialog" @click=${() => (this._sheet = open ? null : { zone: r.zone })}>${icons.tv(22)}</button>` : nothing}
+            <button class="switch" role="switch" aria-label=${`${r.name} on or off`} aria-checked="false" ?disabled=${!s} @click=${() => this._power(r)}></button>
+          </span>
+        </div>
+        ${open ? this._renderTvSheet(r, tvS) : nothing}
+      </div>`;
+    }
+    return html`<div class="zone">
       <div class="zl">
         <div><b class="zn">${r.name}</b><small>${status}</small></div>
         <button class="switch" role="switch" aria-label=${`${r.name} on or off`} aria-checked=${on} ?disabled=${!s} @click=${() => this._power(r)}></button>
@@ -255,6 +268,7 @@ class TheaterBasementCard extends TcBase {
       <theater-control-slider
         relative
         label=${`${r.name} volume`}
+        value-text=${muted ? 'Muted' : String(vol)}
         .min=${0}
         .max=${r.limit || 100}
         .step=${1}
@@ -263,7 +277,7 @@ class TheaterBasementCard extends TcBase {
         @slide=${(e) => this._setVol(r, e.detail.value, false)}
         @commit=${(e) => this._setVol(r, e.detail.value, true)}
       >
-        <div class="bar-label lit"><span>Volume</span><span>${on ? vol : 'Off'}</span></div>
+        <div class="bar-label lit"><span class="vico">${muted ? icons.mute(20) : icons.volume(20)}</span><span>${vol}</span></div>
       </theater-control-slider>
       <div class="zb">
         <div class="seg" role="group" aria-label=${`${r.name} listens to`}>

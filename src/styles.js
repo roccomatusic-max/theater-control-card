@@ -15,8 +15,8 @@ export const styles = css`
     container-type: inline-size;
     container-name: tcc;
     --ink: #eeeae4;
-    --ink-2: #a39d94;
-    --ink-3: #8a847b;
+    --ink-2: #c9c3b9;
+    --ink-3: #aca69c;
     --rule: rgba(238, 234, 228, 0.1);
     --rule-2: rgba(238, 234, 228, 0.2);
     --key: rgba(238, 234, 228, 0.065);
@@ -103,7 +103,7 @@ export const styles = css`
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 14.5px;
+    font-size: 16px;
     color: var(--ink-2);
     white-space: nowrap;
   }
@@ -120,7 +120,7 @@ export const styles = css`
     gap: 16px;
   }
   .hint {
-    font-size: 13.5px;
+    font-size: 15px;
     color: var(--ink-2);
     opacity: 0;
     transition: opacity 0.2s;
@@ -130,7 +130,7 @@ export const styles = css`
     opacity: 1;
   }
   .clock {
-    font-size: 15px;
+    font-size: 16px;
     color: var(--ink-2);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -210,7 +210,7 @@ export const styles = css`
     min-height: 46px;
   }
   .app {
-    font-size: 14.5px;
+    font-size: 15px;
     color: var(--ink-2);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -244,28 +244,76 @@ export const styles = css`
     opacity: 0.45;
   }
 
+  /* The artwork anchors the card: full height on the left, with everything else beside it. */
   .np {
     flex: 1;
     min-height: 0;
     display: flex;
-    align-items: flex-end;
-    gap: 24px;
-    padding: 16px 0 20px;
+    gap: 26px;
+    padding: 14px 0 0;
   }
   .art {
-    height: 100%;
-    max-height: 340px;
-    max-width: 42%;
-    display: flex;
-    align-items: flex-end;
-    flex-shrink: 0;
+    flex: 0 0 auto;
+    align-self: stretch;
+    aspect-ratio: var(--ar, 0.667);
+    max-width: 48%;
+    min-width: 0;
   }
   .art img {
     display: block;
-    max-height: 100%;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 6px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  }
+  .np-side {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .np-side .title {
+    font-size: clamp(28px, 3.6cqw, 48px);
+    -webkit-line-clamp: 4;
+  }
+  .np-side .ends {
+    font-size: 17px;
+    color: var(--ink);
+  }
+  .left {
+    margin: 4px 0 0;
+    font-size: 15px;
+    color: var(--ink-2);
+  }
+  .np-ctl {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  /* Artwork wider than it is tall sits above the words instead of beside them. */
+  .np.wide {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .np.wide .art {
+    flex: 1 1 0;
+    min-height: 0;
     max-width: 100%;
-    border-radius: 4px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    align-self: flex-start;
+  }
+  .np.wide .np-side {
+    flex: 0 0 auto;
+  }
+  .np.wide .title {
+    -webkit-line-clamp: 2;
+    font-size: clamp(26px, 3cqw, 40px);
+  }
+  .np.bare .np-side {
+    justify-content: flex-end;
+    gap: 22px;
   }
   .np-text {
     min-width: 0;
@@ -290,33 +338,27 @@ export const styles = css`
   }
   .ends {
     margin: 4px 0 0;
-    font-size: 14.5px;
+    font-size: 15px;
     color: var(--ink-2);
     font-variant-numeric: tabular-nums;
   }
 
   .progress {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    font-size: 13.5px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    font-size: 15px;
     color: var(--ink-2);
     font-variant-numeric: tabular-nums;
   }
-  .scrub {
-    flex: 1;
-    min-width: 0;
-    --tcs-height: 44px;
-    --tcs-edge: var(--screen);
-  }
-  .progress {
-    margin: -12px 0;
-  }
-  .progress span {
-    min-width: 58px;
-  }
   .progress span:last-child {
     text-align: right;
+  }
+  .scrub {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin-bottom: -10px;
+    --tcs-height: 44px;
+    --tcs-edge: var(--screen);
   }
   .bar {
     flex: 1;
@@ -336,7 +378,18 @@ export const styles = css`
     align-items: center;
     justify-content: center;
     gap: 26px;
-    padding-top: 16px;
+    padding-top: 0;
+  }
+  .np-ctl .transport {
+    justify-content: space-between;
+    gap: 10px;
+    max-width: 320px;
+  }
+  .np.wide .np-ctl .transport,
+  .np.bare .np-ctl .transport {
+    max-width: none;
+    justify-content: center;
+    gap: 26px;
   }
   .round {
     width: 56px;
@@ -580,21 +633,88 @@ export const styles = css`
   .scene small {
     display: block;
     margin-top: 2px;
-    font-size: 13.5px;
+    font-size: 14px;
     line-height: 1.28;
     color: var(--ink-2);
   }
-  .scene.on {
-    background: var(--velvet-deep);
-    box-shadow: inset 0 0 0 1px var(--velvet-line);
+  .scene.on,
+  .scene.steps {
+    background: var(--key-2);
+    box-shadow: inset 0 0 0 1.5px var(--ink);
   }
-  .scene.on .ico {
-    background: var(--velvet);
+  .scene.steps {
+    box-shadow: inset 0 0 0 1.5px rgba(238, 234, 228, 0.55);
   }
-  .scene.on small {
-    color: rgba(238, 234, 228, 0.76);
+  .scene.on .ico,
+  .scene.steps .ico {
+    background: var(--ink);
+    color: #0a0a0a;
   }
-  .scene.running::after {
+  .scene.on small,
+  .scene.steps small {
+    color: var(--lamp);
+    font-weight: 600;
+  }
+  .scene.steps::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 4px;
+    width: var(--done, 0%);
+    background: var(--lamp);
+    transition: width 0.5s ease;
+  }
+  /* What a starting scene has done so far, device by device. */
+  .run {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 8px 16px;
+    align-items: center;
+    min-height: 64px;
+    padding: 10px 16px;
+    border-radius: 16px;
+    background: var(--key);
+    animation: rise 0.2s ease-out;
+  }
+  .run div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .run svg {
+    flex-shrink: 0;
+  }
+  .run b {
+    display: block;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .run small {
+    display: block;
+    font-size: 14px;
+    line-height: 1.25;
+    color: var(--ink-2);
+  }
+  .run .now small,
+  .run .bad small {
+    color: var(--lamp);
+  }
+  .run .next b {
+    color: var(--ink-2);
+  }
+  .run .spin {
+    transform-origin: 12px 12px;
+    animation: turn 1.1s linear infinite;
+  }
+  @keyframes turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .scene.running:not(.steps)::after {
     content: '';
     position: absolute;
     left: 0;
@@ -737,7 +857,7 @@ export const styles = css`
     flex-shrink: 0;
   }
   .label {
-    font-size: 14.5px;
+    font-size: 16px;
     font-weight: 500;
     color: var(--ink-2);
   }
@@ -755,7 +875,7 @@ export const styles = css`
     flex-shrink: 0;
   }
   .readout {
-    font-size: 14.5px;
+    font-size: 15px;
     color: var(--ink);
   }
   .vol-row {
@@ -781,7 +901,7 @@ export const styles = css`
     touch-action: none;
   }
   .badge {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
     padding: 4px 10px;
     border-radius: 7px;
@@ -951,13 +1071,13 @@ export const styles = css`
   .follow b,
   .device b {
     display: block;
-    font-size: 15.5px;
+    font-size: 16px;
     font-weight: 550;
   }
   .follow small,
   .device small {
     display: block;
-    font-size: 13.5px;
+    font-size: 15px;
     color: var(--ink-2);
   }
   .switch {
@@ -1181,10 +1301,7 @@ export const styles = css`
     padding: 14px 22px 16px;
   }
   :host([compact]) .np {
-    padding: 12px 0 16px;
-  }
-  :host([compact]) .transport {
-    padding-top: 12px;
+    padding: 10px 0 0;
   }
   :host([compact]) .round.primary {
     width: 68px;
@@ -1273,8 +1390,34 @@ export const styles = css`
   :host([roomy]) .device {
     min-height: 104px;
   }
-  :host([roomy]) .art {
-    max-height: 420px;
+
+  /* On a phone the artwork and title share the first row and the controls take the full width below. */
+  @container tcc (max-width: 619px) {
+    .np:not(.wide):not(.bare) {
+      display: grid;
+      grid-template-columns: 46% minmax(0, 1fr);
+      align-content: space-between;
+      gap: 18px;
+    }
+    .np:not(.wide):not(.bare) .np-side {
+      display: contents;
+    }
+    .np:not(.wide):not(.bare) .art {
+      max-width: none;
+      align-self: start;
+    }
+    .np:not(.wide):not(.bare) .np-ctl {
+      grid-column: 1 / -1;
+    }
+    .np-ctl .transport {
+      max-width: none;
+      justify-content: center;
+      gap: 26px;
+    }
+    .np.wide .art {
+      flex: 0 0 auto;
+      width: 100%;
+    }
   }
 
   @container tcc (max-width: 480px) {

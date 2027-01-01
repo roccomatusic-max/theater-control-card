@@ -11,7 +11,7 @@ import { installDevices } from './settings-devices.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.19';
+const VERSION = '1.20';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],

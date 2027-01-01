@@ -7,7 +7,7 @@ export const extra = css`
     position: relative;
   }
   .sub {
-    font-size: 14.5px;
+    font-size: 15px;
     color: var(--ink-2);
     margin: 0;
   }
@@ -19,7 +19,7 @@ export const extra = css`
     padding: 0 15px;
     border-radius: 999px;
     box-shadow: inset 0 0 0 1px var(--rule-2);
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 500;
     white-space: nowrap;
     transition: transform 0.12s, background-color 0.16s;
@@ -181,18 +181,85 @@ export const extra = css`
   .plan-wrap {
     grid-area: a;
     padding: 12px;
-    min-height: 420px;
+    min-height: 480px;
     display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-radius: 18px;
   }
   .plan-wrap svg {
+    flex: 1;
+    min-height: 0;
     width: 100%;
-    height: 100%;
     max-height: 640px;
     margin: auto;
-  }
-  .plan-wrap .hit {
     cursor: pointer;
-    fill: transparent;
+    touch-action: pan-y;
+  }
+  .selbar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 60px;
+    box-sizing: border-box;
+    padding: 0 8px 0 16px;
+    border-radius: 14px;
+    background: var(--key-2);
+  }
+  .selbar.tip {
+    background: none;
+    justify-content: center;
+    text-align: center;
+    color: var(--ink-2);
+    font-size: 15px;
+    line-height: 1.25;
+    padding: 0 12px;
+  }
+  .selbar b {
+    font-size: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .selbar theater-control-slider {
+    flex: 1;
+    min-width: 0;
+    --tcs-height: 44px;
+    --tcs-radius: 11px;
+    --tcs-track: rgba(0, 0, 0, 0.45);
+    --tcs-fill: rgba(var(--lamp-rgb), 0.24);
+    --tcs-edge: var(--lamp);
+    --tcs-focus: var(--lamp);
+  }
+  .selbar .pill {
+    min-height: 44px;
+  }
+  .plan-strip {
+    display: none;
+  }
+  .lt-tabs {
+    display: none;
+    flex-shrink: 0;
+    padding: 4px;
+    border-radius: 14px;
+  }
+  .lt-side .lt-tabs button {
+    min-height: 46px;
+    border-radius: 11px;
+    font-size: 16px;
+  }
+  .sec {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+  .sec + .sec {
+    margin-top: 8px;
+  }
+  .sec .head {
+    min-height: 42px;
+    flex-wrap: wrap;
   }
   .lt-side {
     grid-area: b;
@@ -207,14 +274,14 @@ export const extra = css`
     text-align: left;
     border-radius: 14px;
     background: var(--key);
-    padding: 7px 14px;
-    min-height: 52px;
+    padding: 9px 16px;
+    min-height: 64px;
     touch-action: manipulation;
     transition: transform 0.12s, background-color 0.2s, box-shadow 0.2s;
   }
   .look b {
     display: block;
-    font-size: 15.5px;
+    font-size: 17px;
     font-weight: 620;
     font-stretch: 92%;
     white-space: nowrap;
@@ -223,7 +290,7 @@ export const extra = css`
   }
   .look small {
     display: block;
-    font-size: 12.5px;
+    font-size: 14px;
     color: var(--ink-2);
     white-space: nowrap;
     overflow: hidden;
@@ -240,8 +307,14 @@ export const extra = css`
     display: flex;
     gap: 8px;
     align-items: stretch;
-    height: 46px;
+    height: 56px;
     flex-shrink: 0;
+  }
+  .lrow .bar-label {
+    font-size: 17px;
+  }
+  .lrow .toggle {
+    width: 56px;
   }
   .lrow theater-control-slider {
     flex: 1;
@@ -255,11 +328,11 @@ export const extra = css`
     height: auto;
   }
   .lt-side .seg button {
-    min-height: 34px;
+    min-height: 40px;
   }
-  .seg.mini button {
-    min-height: 30px;
-    font-size: 13px;
+  .lt-side .seg.mini button {
+    min-height: 36px;
+    font-size: 14px;
     padding: 0 12px;
   }
   .swatches {
@@ -270,21 +343,27 @@ export const extra = css`
   .swatch {
     display: flex;
     align-items: center;
-    gap: 9px;
-    min-height: 40px;
-    padding: 0 12px;
-    border-radius: 999px;
-    box-shadow: inset 0 0 0 1px var(--rule-2);
-    font-size: 13.5px;
-    font-weight: 500;
-    white-space: nowrap;
+    gap: 12px;
+    min-height: 60px;
+    padding: 0 14px;
+    border-radius: 14px;
+    background: var(--key);
+    font-size: 15.5px;
+    font-weight: 550;
+    text-align: left;
     transition: transform 0.12s, box-shadow 0.16s;
   }
   .swatch i {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
     flex-shrink: 0;
+  }
+  .swatch span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .swatch[aria-pressed='true'] {
     box-shadow: inset 0 0 0 1.5px var(--ink);
@@ -371,15 +450,30 @@ export const extra = css`
     gap: 16px;
     isolation: isolate;
   }
+  /* The artwork takes whatever height the card has left. */
+  .music .art-box {
+    flex: 1 1 150px;
+    min-height: 120px;
+    max-height: 420px;
+    display: flex;
+  }
   .music .art-sq {
-    width: 150px;
-    height: 150px;
+    height: 100%;
+    max-width: 100%;
+    aspect-ratio: 1;
     object-fit: cover;
-    border-radius: 4px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    border-radius: 8px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
   }
   .music .from {
+    font-size: 15px;
+  }
+  .music .from:only-of-type,
+  .music:not(:has(.art-box)) .from {
     margin-bottom: auto;
+  }
+  .music .ends {
+    font-size: 15px;
   }
   .music .title {
     font-size: clamp(28px, 3.4cqw, 42px);
@@ -406,7 +500,7 @@ export const extra = css`
   }
   .act small {
     display: block;
-    font-size: 13px;
+    font-size: 14px;
     color: var(--ink-2);
     line-height: 1.3;
   }
@@ -436,7 +530,40 @@ export const extra = css`
   }
   .zone.off {
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--rule);
+    box-shadow: inset 0 0 0 1px var(--rule-2);
+    flex: 0 0 auto;
+    min-height: 60px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .zone.off .zn {
+    color: var(--ink-2);
+  }
+  .zr {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .tv.mini {
+    width: 48px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .zone.off .tvsheet {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+  }
+  .zone .bar-label {
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .zone .bar-label .vico {
+    display: flex;
+    color: var(--ink);
   }
   .zl {
     display: flex;
@@ -445,17 +572,18 @@ export const extra = css`
     gap: 12px;
   }
   .zn {
-    font-size: 17px;
+    font-size: 18px;
     font-weight: 620;
     font-stretch: 92%;
     margin-right: 10px;
   }
   .zl small {
-    font-size: 13.5px;
+    font-size: 15px;
     color: var(--ink-2);
   }
   .zone theater-control-slider {
-    --tcs-height: 42px;
+    --tcs-height: 46px;
+    --tcs-track: rgba(0, 0, 0, 0.4);
     --tcs-fill: rgba(var(--screen-rgb), 0.17);
     --tcs-edge: var(--screen);
   }
@@ -495,7 +623,7 @@ export const extra = css`
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: 1.25;
   }
   .tv .tvt {
@@ -523,27 +651,28 @@ export const extra = css`
     }
     .lt-side {
       position: relative;
-      justify-content: space-between;
-      gap: 6px;
     }
-    .lt-side .pill {
-      min-height: 36px;
+    /* One section at a time, so nothing scrolls and every control has room. */
+    .lt-tabs {
+      display: grid;
     }
-    .lt-side .look {
-      min-height: 44px;
-      padding: 4px 14px;
+    .sec {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      scrollbar-width: none;
     }
-    .lt-side .lrow {
-      height: 42px;
+    .sec.cur {
+      display: flex;
     }
-    .lt-side .swatch {
-      min-height: 34px;
+    .sec-name {
+      display: none;
     }
-    .lt-side .follow {
-      min-height: 40px;
+    .sec .hintline {
+      margin-left: 0;
     }
-    .lt-side .follow small {
-      font-size: 12.5px;
+    .plan-wrap svg {
+      touch-action: none;
     }
     .zones {
       gap: 8px;
@@ -565,11 +694,116 @@ export const extra = css`
       overflow: visible;
     }
   }
-  @container tcc (max-width: 520px) {
-    .looks,
-    .swatches {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Phones: the plan is a slim strip, so looks, levels and color all start on the first screen. */
+  @container tcc (max-width: 619px) {
+    .plan-strip {
+      grid-area: a;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 92px;
+      padding: 0 14px 0 8px;
+      border-radius: 16px;
+      background: #0a0a0a;
+      box-shadow: inset 0 0 0 1px var(--rule-2);
     }
+    .plan-strip svg {
+      flex: 1;
+      min-width: 0;
+      height: 76px;
+    }
+    .plan-strip span {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .plan-wrap {
+      display: none;
+    }
+    .plan-wrap.open {
+      display: flex;
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      min-height: 0;
+      border-radius: 0;
+      padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+      background: #000;
+    }
+    .plan-wrap.open svg {
+      max-height: none;
+      touch-action: none;
+    }
+    .selbar {
+      flex-wrap: wrap;
+      height: 112px;
+      padding: 8px 8px 8px 14px;
+    }
+    .selbar.tip {
+      padding: 8px 12px;
+      justify-content: space-between;
+      text-align: left;
+    }
+    .selbar b {
+      flex-basis: 100%;
+    }
+    .looks {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .look {
+      min-height: 58px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .look b {
+      font-size: 15px;
+    }
+    .look small {
+      display: none;
+    }
+    .lrow {
+      height: 54px;
+    }
+    .swatches {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .swatch {
+      min-height: 48px;
+      padding: 0;
+      border-radius: 13px;
+      overflow: hidden;
+    }
+    .swatch i {
+      width: 100%;
+      height: 48px;
+      border-radius: 0;
+    }
+    .swatch span {
+      display: none;
+    }
+    .swatch[aria-pressed='true'] {
+      box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--ink);
+      overflow: visible;
+    }
+    .swatch[aria-pressed='true'] i {
+      border-radius: 13px;
+    }
+    .sec .hintline {
+      display: none;
+    }
+    .sec .pill {
+      min-height: 38px;
+      padding: 0 12px;
+    }
+    .lt-side .follow small {
+      display: none;
+    }
+  }
+  @container tcc (max-width: 520px) {
     .zb {
       flex-direction: column;
     }
@@ -593,48 +827,8 @@ export const extra = css`
       display: block;
     }
   }
-  :host([compact]) .lt-side .lrow {
-    height: 38px;
-  }
-  :host([compact]) .lt-side .look small,
-  :host([compact]) .lt-side .follow small,
-  :host([compact]) .hintline {
-    display: none;
-  }
-  :host([compact]) .lt-side .look {
-    min-height: 38px;
-    display: flex;
-    align-items: center;
-  }
-  :host([compact]) .lt-side .swatch {
-    min-height: 32px;
-  }
-  :host([compact]) .lt-side {
-    gap: 4px;
-  }
-  :host([compact]) .lt-side .pill {
-    min-height: 30px;
-  }
-  :host([compact]) .lt-side .rule {
-    display: none;
-  }
   :host([compact]) .zl .switch {
     transform: scale(0.88);
-  }
-  :host([compact]) .lt-side .look {
-    min-height: 34px;
-  }
-  :host([compact]) .lt-side .lrow {
-    height: 34px;
-  }
-  :host([compact]) .lt-side .swatch {
-    min-height: 30px;
-  }
-  :host([compact]) .lt-side .seg button {
-    min-height: 30px;
-  }
-  :host([compact]) .lt-side .follow {
-    min-height: 36px;
   }
   :host([compact]) .zones {
     gap: 6px;
@@ -660,17 +854,10 @@ export const extra = css`
     padding: 12px 16px;
   }
   :host([roomy]) .lt-side .swatch {
-    min-height: 46px;
+    min-height: 68px;
   }
   :host([roomy]) .lt-side .seg button {
     min-height: 42px;
-  }
-  :host([compact]) .look {
-    min-height: 46px;
-    padding: 5px 14px;
-  }
-  :host([compact]) .swatch {
-    min-height: 34px;
   }
   :host([compact]) .col {
     gap: 9px;

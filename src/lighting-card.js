@@ -88,6 +88,9 @@ class TheaterLightingCard extends TcBase {
     _sheet: { state: true },
     _swatch: { state: true },
     _pick: { state: true },
+    _sec: { state: true },
+    _sel: { state: true },
+    _planOpen: { state: true },
   };
   static styles = [styles, extra, noteCss, tileCss];
   static getStubConfig() {
@@ -104,6 +107,9 @@ class TheaterLightingCard extends TcBase {
     this._sheet = null;
     this._swatch = null;
     this._pick = { hs: [170, 75] };
+    this._sec = 'levels';
+    this._sel = [];
+    this._planOpen = false;
     this.setConfig({});
   }
 
@@ -159,6 +165,8 @@ class TheaterLightingCard extends TcBase {
     };
     if (this._glowSel !== 'all' && !this._ids.glow.includes(this._glowSel)) this._glowSel = 'all';
     this._custom = st.lighting.custom || [];
+    const have = this._allIds();
+    if (this._sel.some((id) => !have.includes(id))) this._setSel(this._sel.filter((id) => have.includes(id)));
     this._rewatch();
   }
 
@@ -232,6 +240,7 @@ class TheaterLightingCard extends TcBase {
   }
   _applyLook(l) {
     this._haptic('medium');
+    this._lastLook = l.id;
     const args = { transition: 1, ...colorArgs(l.color) };
     Object.entries(this._ids).forEach(([g, ids]) => {
       const v = l.levels?.[g];
@@ -305,6 +314,7 @@ class TheaterLightingCard extends TcBase {
   _targetIds() {
     const ceil = this._ceilingIds('all');
     const sc = [...this._ids.wall, ...this._ids.entry];
+    if (this._target === 'sel' && this._sel.length) return this._sel;
     return this._target === 'ceiling' ? ceil : this._target === 'sconces' ? sc : this._target === 'glow' ? this._glowIds() : [...ceil, ...sc, ...this._ids.glow];
   }
 
@@ -584,6 +594,83 @@ class TheaterLightingCard extends TcBase {
     });
   }
 
+  /* ---------- picking lights on the plan ---------- */
+  /* Where every light sits on the plan (a 420 by 560 drawing), so drawing and touch agree. */
+  _spots() {
+    const room = this._config.room;
+    const spread = (n, a, b) => Array.from({ length: n }, (_, i) => (n === 1 ? (a + b) / 2 : a + (i * (b - a)) / (n - 1)));
+    const xs = { left: 120, center: 210, right: 300 };
+    const out = [];
+    COLS.forEach((k) => spread(this._ids[k].length, 135, 375).forEach((y, i) => out.push({ id: this._ids[k][i], x: xs[k], y, kind: 'ceil', col: k })));
+    const pick = (ids, i) => ids[Math.min(i, ids.length - 1)];
+    const nl = Math.max(0, Number(room.sconces_left) || 0);
+    if (this._ids.wall.length) {
+      spread(nl, 130, 410).forEach((y, i) => out.push({ id: pick(this._ids.wall, i), x: 26, y, kind: 'side' }));
+      spread(Math.max(0, Number(room.sconces_right) || 0), 170, 330).forEach((y, i) => out.push({ id: pick(this._ids.wall, nl + i), x: 394, y, kind: 'side' }));
+    }
+    if (this._ids.entry.length) [268, 380].forEach((x, i) => out.push({ id: pick(this._ids.entry, i), x, y: 536, kind: 'rear' }));
+    return out;
+  }
+  _setSel(list) {
+    this._sel = list;
+    if (list.length && this._target !== 'sel') {
+      this._targetBefore = this._target;
+      this._target = 'sel';
+    } else if (!list.length && this._target === 'sel') this._target = this._targetBefore || 'both';
+  }
+  _hit(e) {
+    const el = e.currentTarget;
+    const m = el.getScreenCTM && el.getScreenCTM();
+    if (!m) return null;
+    const x = (e.clientX - m.e) / m.a;
+    const y = (e.clientY - m.f) / m.d;
+    const glow = this._ids.glow.length ? this._glowParts() : [];
+    /* The screen glow is picked as one thing, however many strips it is made of. */
+    if (this._ids.glow.length && y < 50 && x >= 84 && x <= 336) return this._ids.glow.join();
+    let best = null;
+    let near = 34;
+    this._spots().forEach((p) => {
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < near) {
+        near = d;
+        best = p.id;
+      }
+    });
+    return best;
+  }
+  _planTouch(id) {
+    const g = this._drag;
+    if (!id || g.seen.has(id)) return;
+    g.seen.add(id);
+    const ids = id.split(',');
+    const has = this._sel.includes(ids[0]);
+    if (g.mode === 'add' && !has) this._setSel([...this._sel, ...ids]);
+    else if (g.mode === 'del' && has) this._setSel(this._sel.filter((x) => !ids.includes(x)));
+    else return;
+    this._haptic();
+  }
+  /* Tap a light to pick it, or drag across several. Tapping empty floor clears the choice. */
+  _planDown(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    const id = this._hit(e);
+    this._drag = { mode: id && this._sel.includes(id.split(',')[0]) ? 'del' : 'add', seen: new Set(), any: !!id };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (_) {}
+    this._planTouch(id);
+  }
+  _planMove(e) {
+    if (!this._drag) return;
+    const id = this._hit(e);
+    if (id) this._drag.any = true;
+    this._planTouch(id);
+  }
+  _planUp(e) {
+    const g = this._drag;
+    this._drag = null;
+    if (g && !g.any && e.type === 'pointerup' && this._sel.length) this._setSel([]);
+  }
+
   /* ---------- render ---------- */
   render() {
     if (!this._hass) return nothing;
@@ -603,6 +690,8 @@ class TheaterLightingCard extends TcBase {
     const bar = (name, ids, label) => {
       const pct = this._pct(ids);
       const ok = this._ok(ids);
+      const lit = ids.filter((i) => this._one(i) > 0).length;
+      const some = ids.length > 2 && lit > 0 && lit < ids.length && !this._opt.has(ids.join());
       return html`<div class="lrow">
         <theater-control-slider
           label=${`${name} brightness`}
@@ -615,7 +704,7 @@ class TheaterLightingCard extends TcBase {
           @slide=${(e) => this._slide(ids, e.detail.value, false)}
           @commit=${(e) => this._slide(ids, e.detail.value, true)}
         >
-          <div class="bar-label ${pct > 0 ? 'lit' : ''}"><span>${name}</span><span>${!ids.some((i) => this._st(i)) ? 'Not chosen' : !ok ? 'Offline' : pct > 0 ? `${pct}%` : 'Off'}</span></div>
+          <div class="bar-label ${pct > 0 ? 'lit' : ''}"><span>${name}</span><span>${!ids.some((i) => this._st(i)) ? 'Not chosen' : !ok ? 'Offline' : some ? `${lit} of ${ids.length} on` : pct > 0 ? `${pct}%` : 'Off'}</span></div>
         </theater-control-slider>
         <button class="toggle lamp" aria-label=${`${label} on or off`} aria-pressed=${pct > 0} ?disabled=${!ok} @click=${() => this._toggle(ids, label)}>${icons.bulb(22)}</button>
       </div>`;
@@ -645,79 +734,97 @@ class TheaterLightingCard extends TcBase {
           </div>
         </header>
 
-        <section class="panel plan-wrap" aria-label="Room plan">${this._renderPlan()}</section>
+        ${this._renderStrip()}
+        <section class="panel plan-wrap ${this._planOpen ? 'open' : ''}" aria-label="Room plan">
+          ${this._renderPlan()}
+          ${this._renderSelBar()}
+        </section>
 
         <section class="col lt-side" aria-label="Lighting controls">
-          <div class="head">
-            <span class="label">Looks<span class="hintline">Hold one to rename, update or delete</span></span>
-            <button class="pill" @click=${() => (this._sheet = { type: 'save', name: '' })}>Save current as a look</button>
+          <div class="seg lt-tabs" role="tablist" aria-label="Lighting sections">
+            ${[['looks', 'Looks'], ['levels', 'Levels'], ['color', 'Color']].map(([k, n]) => html`<button role="tab" aria-selected=${this._sec === k} aria-pressed=${this._sec === k} @click=${() => (this._sec = k)}>${n}</button>`)}
           </div>
-          <div class="looks">
-            ${this._looks().map(
-              (l) => html`<button
-                class="look"
-                aria-pressed=${this._lookActive(l)}
-                @pointerdown=${(e) => this._lookDown(l, e)}
-                @pointerup=${this._lookUp}
-                @pointerleave=${this._lookUp}
-                @pointercancel=${this._lookUp}
-                @contextmenu=${(e) => e.preventDefault()}
-                @click=${() => this._lookClick(l)}
-              >
-                <b>${l.name}</b><small>${l.detail || ''}</small>
-              </button>`
-            )}
-          </div>
-          <div class="rule"></div>
-          <div class="head">
-            <span class="label">Groups</span>
-            <span style="display:flex;gap:8px">${this._ids.glow.length ? html`<button class="pill" aria-haspopup="dialog" @click=${() => (this._sheet = { type: 'glow' })}>Glow effects</button>` : nothing}<button class="pill" @click=${this._screenSide}>Screen side off</button></span>
-          </div>
-          ${bar(this._col === 'all' ? 'Ceiling' : `Ceiling, ${COL_NAME[this._col].toLowerCase()} column`, ceilIds, 'The ceiling lights')}
-          <div class="seg" role="group" aria-label="Ceiling column">
-            ${['all', ...COLS].map((k) => html`<button aria-pressed=${this._col === k} @click=${() => (this._col = k)}>${COL_NAME[k]}</button>`)}
-          </div>
-          ${this._ids.wall.length ? bar('Wall sconces', this._ids.wall, 'The wall sconces') : nothing} ${this._ids.entry.length ? bar('Entry sconces', this._ids.entry, 'The entry sconces') : nothing}
-          ${this._ids.glow.length ? bar(this._glowNow() ? `Screen glow, ${this._glowNow()}` : 'Screen glow', this._ids.glow, 'The screen glow') : nothing}
-          ${(this._custom || []).filter((g) => g.ids.length).map((g) => bar(g.name, g.ids, g.name))}
-          <div class="head">
-            <span class="label">Color</span>
-            <div class="seg mini" role="group" aria-label="Color applies to">
-              ${[
-                ['ceiling', 'Ceiling'],
-                ['sconces', 'Sconces'],
-                ...(this._ids.glow.length ? [['glow', 'Glow']] : []),
-                ['both', this._ids.glow.length ? 'All, matched' : 'Both, matched'],
-              ].map(([k, n]) => html`<button aria-pressed=${this._target === k} @click=${() => (this._target = k)}>${n}</button>`)}
+
+          <div class="sec ${this._sec === 'looks' ? 'cur' : ''}" role="group" aria-label="Looks">
+            <div class="head">
+              <span class="label"><span class="sec-name">Looks</span><span class="hintline">Hold one to rename, update or delete</span></span>
+              <button class="pill" @click=${() => (this._sheet = { type: 'save', name: '' })}>Save current as a look</button>
+            </div>
+            <div class="looks">
+              ${this._looks().map(
+                (l) => html`<button
+                  class="look"
+                  aria-pressed=${this._lookActive(l)}
+                  @pointerdown=${(e) => this._lookDown(l, e)}
+                  @pointerup=${this._lookUp}
+                  @pointerleave=${this._lookUp}
+                  @pointercancel=${this._lookUp}
+                  @contextmenu=${(e) => e.preventDefault()}
+                  @click=${() => this._lookClick(l)}
+                >
+                  <b>${l.name}</b><small>${l.detail || ''}</small>
+                </button>`
+              )}
             </div>
           </div>
-          <div class="swatches">
-            ${colors.map(
-              (s) => html`<button
-                class="swatch"
-                aria-pressed=${this._swatch === s.name}
-                @click=${() => {
-                  this._haptic();
-                  if (this._paint(s.color)) this._swatch = s.name;
-                }}
-              >
-                <i style="background:${colorCss(s.color)}"></i>${s.name}
-              </button>`
-            )}
-            <button class="swatch" aria-pressed=${this._swatch === 'custom'} @click=${this._openPicker}>
-              <i style="background:conic-gradient(#f44,#fc3,#4d4,#3cc,#46f,#c4f,#f44)"></i>Custom
-            </button>
+
+          <div class="sec ${this._sec === 'levels' ? 'cur' : ''}" role="group" aria-label="Levels">
+            <div class="head">
+              <span class="label"><span class="sec-name">Levels</span>${this._lookLine()}</span>
+              <span style="display:flex;gap:8px">${this._ids.glow.length ? html`<button class="pill" aria-haspopup="dialog" @click=${() => (this._sheet = { type: 'glow' })}>Glow effects</button>` : nothing}<button class="pill" @click=${this._screenSide}>Screen side off</button></span>
+            </div>
+            ${bar(this._col === 'all' ? 'Ceiling' : `Ceiling, ${COL_NAME[this._col].toLowerCase()} column`, ceilIds, 'The ceiling lights')}
+            <div class="seg" role="group" aria-label="Ceiling column">
+              ${['all', ...COLS].map((k) => html`<button aria-pressed=${this._col === k} @click=${() => (this._col = k)}>${COL_NAME[k]}</button>`)}
+            </div>
+            ${this._ids.wall.length ? bar('Wall sconces', this._ids.wall, 'The wall sconces') : nothing} ${this._ids.entry.length ? bar('Entry sconces', this._ids.entry, 'The entry sconces') : nothing}
+            ${this._ids.glow.length ? bar(this._glowNow() ? `Screen glow, ${this._glowNow()}` : 'Screen glow', this._ids.glow, 'The screen glow') : nothing}
+            ${(this._custom || []).filter((g) => g.ids.length).map((g) => bar(g.name, g.ids, g.name))}
           </div>
+
+          <div class="sec ${this._sec === 'color' ? 'cur' : ''}" role="group" aria-label="Color">
+            <div class="head">
+              <span class="label"><span class="sec-name">Color</span><span class="hintline">Applies to</span></span>
+              <div class="seg mini" role="group" aria-label="Color applies to">
+                ${[
+                  ...(this._sel.length ? [['sel', 'Selected']] : []),
+                  ['ceiling', 'Ceiling'],
+                  ['sconces', 'Sconces'],
+                  ...(this._ids.glow.length ? [['glow', 'Glow']] : []),
+                  ['both', this._ids.glow.length ? 'All, matched' : 'Both, matched'],
+                ].map(([k, n]) => html`<button aria-pressed=${this._target === k} @click=${() => (this._target = k)}>${n}</button>`)}
+              </div>
+            </div>
+            <div class="swatches">
+              ${colors.map(
+                (s) => html`<button
+                  class="swatch"
+                  aria-label=${s.name}
+                  aria-pressed=${this._swatch === s.name}
+                  @click=${() => {
+                    this._haptic();
+                    if (this._paint(s.color)) this._swatch = s.name;
+                  }}
+                >
+                  <i style="background:${colorCss(s.color)}"></i><span>${s.name}</span>
+                </button>`
+              )}
+              <button class="swatch" aria-label="Custom color" aria-pressed=${this._swatch === 'custom'} @click=${this._openPicker}>
+                <i style="background:conic-gradient(#f44,#fc3,#4d4,#3cc,#46f,#c4f,#f44)"></i><span>Custom</span>
+              </button>
+            </div>
+          </div>
+
           <div class="rule"></div>
           <div class="follow">
-            <div><b>Follow the movie</b><small>Lights change on their own when you play or pause</small></div>
+            <div><b>Follow the movie</b><small>Lights change when you play or pause</small></div>
             <div style="display:flex;gap:12px;align-items:center">
               <button class="pill" @click=${() => (this._sheet = { type: 'levels' })}>Levels</button>
               <button class="switch" role="switch" aria-label="Follow the movie" aria-checked=${!!follow && follow.state === 'on'} ?disabled=${!follow} @click=${() => this._call(followId.split('.')[0], 'toggle', { entity_id: followId })}></button>
             </div>
           </div>
           <div class="follow">
-            <div><b>Match the movie</b><small>${this._ids.glow.length && this._stg.lighting.matchGlow !== 'one' && this._glowParts().length > 1 ? 'Before it starts, the sconces take a color from its artwork and the screen glow takes its two main colors' : `Before it starts, the sconces${this._ids.glow.length ? ' and screen glow' : ''} take their color from its artwork`}</small></div>
+            <div><b>Match the movie</b><small>${this._ids.glow.length ? "Before it starts, sconces and glow take the poster's colors" : "Before it starts, the sconces take the poster's color"}</small></div>
             ${this._posterLive() && this._stg.lighting.matchGlow !== 'one' && this._ids.glow.length
               ? html`<button class="pill duo" aria-haspopup="dialog" aria-label="Poster colors" @click=${() => this._posterOpen()}>${this._posterColors().map((c) => html`<i style="background:${colorCss({ hs: c })}"></i>`)}Colors</button>`
               : nothing}
@@ -741,43 +848,112 @@ class TheaterLightingCard extends TcBase {
     `;
   }
 
-  _renderPlan() {
-    const DIM = 'rgba(238,234,228,.26)';
+  /* Which look the room is in, and whether it has been changed since. */
+  _lookLine() {
+    const looks = this._looks();
+    const on = looks.find((l) => this._lookActive(l));
+    const was = on || looks.find((l) => l.id === this._lastLook);
+    if (!was) return nothing;
+    return html`<span class="hintline">Look now: <b style="color:var(--lamp);font-weight:600">${was.name}</b>${on ? '' : ', changed'}</span>`;
+  }
+
+  _renderSelBar() {
+    const sel = this._sel;
+    const glowIn = this._ids.glow.length > 1 && this._ids.glow.every((id) => sel.includes(id));
+    const n = sel.length - (glowIn ? this._ids.glow.length - 1 : 0);
+    if (!n) return html`<div class="selbar tip"><span>Tap a light, or drag across several, to set them together</span>${this._planOpen ? html`<button class="pill" @click=${() => (this._planOpen = false)}>Done</button>` : nothing}</div>`;
+    const pct = this._pct(sel);
+    return html`<div class="selbar">
+      <b>${n} ${n === 1 ? 'light' : 'lights'} selected</b>
+      <theater-control-slider
+        label="Brightness of the selected lights"
+        value-text=${`${pct}%`}
+        .min=${0}
+        .max=${100}
+        .step=${1}
+        .value=${pct}
+        @slide=${(e) => this._slide(sel, e.detail.value, false)}
+        @commit=${(e) => this._slide(sel, e.detail.value, true)}
+      >
+        <div class="bar-label lit"><span></span><span>${pct > 0 ? `${pct}%` : 'Off'}</span></div>
+      </theater-control-slider>
+      <button class="pill" @click=${() => this._setSel([])}>Clear</button>
+      ${this._planOpen ? html`<button class="pill" @click=${() => (this._planOpen = false)}>Done</button>` : nothing}
+    </div>`;
+  }
+
+  /* Phones get the room as a slim strip, turned so the screen is on the left. The Room button opens the full plan. */
+  _renderStrip() {
+    const DIM = 'rgba(238,234,228,.45)';
+    const fx = (y) => 30 + ((y - 110) / 430) * 236;
+    const fy = (x) => 70 - ((x - 26) / 368) * 64;
+    const glow = this._ids.glow.length ? this._glowParts() : [];
     const projOn = this._isOn(this._st(this._config.entities.projector));
-    const room = this._config.room;
-    const spread = (n, a, b) => Array.from({ length: n }, (_, i) => (n === 1 ? (a + b) / 2 : a + (i * (b - a)) / (n - 1)));
-    const xs = { left: 120, center: 210, right: 300 };
+    return html`<button class="plan-strip" aria-label="Room plan. Tap to open the full plan." @click=${() => (this._planOpen = true)}>
+      <svg aria-hidden="true" viewBox="0 0 276 76" fill="none">
+        <rect x="6" y="6" width="264" height="64" rx="3" stroke="rgba(238,234,228,.34)" stroke-width="1.4" />
+        ${glow.map((p, i) => {
+          const h = 44 / glow.length;
+          const lv = this._one(p.strip);
+          return svg`<rect x="11" y=${60 - (i + 1) * h + 0.5} width="5" height=${Math.max(1.5, h - 1)} rx="2" fill=${lv > 0 ? this._partCss(p) : 'none'} stroke=${lv > 0 ? 'none' : DIM} stroke-width="1"/>`;
+        })}
+        <path d="M22 16v44" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,.34)'} stroke-width="3" stroke-linecap="round" />
+        ${this._spots().map((p) => {
+          const lv = this._one(p.id);
+          const c = lv > 0 ? this._cssOf(p.id) : 'none';
+          const st = lv > 0 ? 'none' : DIM;
+          const x = fx(p.y);
+          const y = fy(p.x);
+          if (p.kind === 'ceil') return svg`<circle cx=${x} cy=${y} r="5" fill=${c} stroke=${st} stroke-width="1.4"/>`;
+          return p.kind === 'side'
+            ? svg`<rect x=${x - 8} y=${y - 3} width="16" height="6" rx="3" fill=${lv > 0 ? c : '#0a0a0a'} stroke=${st} stroke-width="1.2"/>`
+            : svg`<rect x="267" y=${y - 6} width="6" height="12" rx="3" fill=${lv > 0 ? c : '#0a0a0a'} stroke=${st} stroke-width="1.2"/>`;
+        })}
+      </svg>
+      <span>${icons.expand(22)}Room</span>
+    </button>`;
+  }
+
+  _renderPlan() {
+    const DIM = 'rgba(238,234,228,.32)';
+    const projOn = this._isOn(this._st(this._config.entities.projector));
+    const picked = (id) => this._sel.includes(id);
     const ring = (id, x, y) => {
       const s = this._st(id);
       const lv = this._one(id) / 100;
       const r = 13;
       const circ = 2 * Math.PI * r;
       const colr = this._cssOf(id);
+      const mark = picked(id) ? svg`<circle cx=${x} cy=${y} r="21" fill="none" stroke="#eeeae4" stroke-width="1.8" stroke-dasharray="4 5"/>` : nothing;
       if (this._stg.display.plan === 'dots') {
-        return svg`<circle cx=${x} cy=${y} r="9" fill=${lv > 0 ? colr : 'none'} opacity=${lv > 0 ? (0.3 + 0.7 * lv).toFixed(2) : 1} stroke=${lv > 0 ? 'none' : DIM} stroke-width="2"/>`;
+        return svg`${mark}<circle cx=${x} cy=${y} r="9" fill=${lv > 0 ? colr : 'none'} opacity=${lv > 0 ? (0.3 + 0.7 * lv).toFixed(2) : 1} stroke=${lv > 0 ? 'none' : DIM} stroke-width="2"/>`;
       }
-      return svg`<circle cx=${x} cy=${y} r=${r} fill="none" stroke=${s && !this._up(s) ? 'rgba(255,143,134,.7)' : DIM} stroke-width="2.4"/>
+      return svg`${mark}<circle cx=${x} cy=${y} r=${r} fill="none" stroke=${s && !this._up(s) ? 'rgba(255,143,134,.7)' : DIM} stroke-width="2.4"/>
         ${lv > 0
           ? svg`<circle cx=${x} cy=${y} r=${r} fill="none" stroke=${colr} stroke-width="2.4" stroke-linecap="round" stroke-dasharray="${(circ * lv).toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 ${x} ${y})"/>
               <circle cx=${x} cy=${y} r="6" fill=${colr} opacity=${(0.35 + 0.65 * lv).toFixed(2)}/>`
           : nothing}`;
     };
-    const cap = (ids, i, x, y, vertical) => {
-      const id = ids[Math.min(i, ids.length - 1)];
-      const lv = id ? this._one(id) / 100 : 0;
-      const colr = id ? this._cssOf(id) : '#ffb866';
+    const cap = (p) => {
+      const lv = this._one(p.id) / 100;
+      const colr = this._cssOf(p.id);
       const len = 34;
       const f = Math.max(0, len * lv - 3);
-      return vertical
-        ? svg`<rect x=${x} y=${y - len / 2} width="10" height=${len} rx="4" fill="#0b0b0b" stroke=${DIM} stroke-width="1.6"/><rect x=${x + 1.5} y=${y + len / 2 - 1.5 - f} width="7" height=${f} rx="2.5" fill=${colr}/>`
-        : svg`<rect x=${x - len / 2} y=${y} width=${len} height="10" rx="4" fill="#0b0b0b" stroke=${DIM} stroke-width="1.6"/><rect x=${x - len / 2 + 1.5} y=${y + 1.5} width=${f} height="7" rx="2.5" fill=${colr}/>`;
+      const v = p.kind === 'side';
+      const x = v ? p.x - 5 : p.x;
+      const y = v ? p.y : p.y - 5;
+      return svg`${picked(p.id) ? (v ? svg`<rect x=${x - 6} y=${y - len / 2 - 6} width="22" height=${len + 12} rx="9" fill="none" stroke="#eeeae4" stroke-width="1.8" stroke-dasharray="4 5"/>` : svg`<rect x=${x - len / 2 - 6} y=${y - 6} width=${len + 12} height="22" rx="9" fill="none" stroke="#eeeae4" stroke-width="1.8" stroke-dasharray="4 5"/>`) : nothing}
+        ${v
+          ? svg`<rect x=${x} y=${y - len / 2} width="10" height=${len} rx="4" fill="#0b0b0b" stroke=${DIM} stroke-width="1.6"/><rect x=${x + 1.5} y=${y + len / 2 - 1.5 - f} width="7" height=${f} rx="2.5" fill=${colr}/>`
+          : svg`<rect x=${x - len / 2} y=${y} width=${len} height="10" rx="4" fill="#0b0b0b" stroke=${DIM} stroke-width="1.6"/><rect x=${x - len / 2 + 1.5} y=${y + 1.5} width=${f} height="7" rx="2.5" fill=${colr}/>`}`;
     };
-    const left = spread(Math.max(0, Number(room.sconces_left) || 0), 130, 410);
-    const right = spread(Math.max(0, Number(room.sconces_right) || 0), 170, 330);
-    const sel = this._col;
-    return svg`<svg viewBox="0 0 420 560" role="img" aria-label="Room plan. Tap a ceiling column to select it.">
-      <path d="M288 536H26V26h368v510h-34" fill="none" stroke="rgba(238,234,228,.28)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-      ${this._glowParts().map((p, i, all) => {
+    const spots = this._spots();
+    const glow = this._ids.glow.length ? this._glowParts() : [];
+    const xs = { left: 120, center: 210, right: 300 };
+    return svg`<svg viewBox="0 0 420 560" role="img" aria-label=${`Room plan. ${this._sel.length ? `${this._sel.length} selected.` : ''} Tap a light or drag across several to select them.`}
+      @pointerdown=${this._planDown} @pointermove=${this._planMove} @pointerup=${this._planUp} @pointercancel=${this._planUp}>
+      <path d="M288 536H26V26h368v510h-34" fill="none" stroke="rgba(238,234,228,.32)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      ${glow.map((p, i, all) => {
         /* The glow is drawn as a crisp band just behind the screen line, one stretch per strip or segment. */
         const lv = this._one(p.strip) / 100;
         const gap = all.length > 8 ? 1 : 2;
@@ -785,20 +961,13 @@ class TheaterLightingCard extends TcBase {
         const x = 88 + i * w;
         return svg`<rect x=${x + gap} y="32" width=${Math.max(2, w - gap * 2)} height="9" rx=${Math.min(4.5, (w - gap * 2) / 2)} fill=${lv > 0 ? this._partCss(p) : 'none'} opacity=${lv > 0 ? (0.35 + 0.65 * lv).toFixed(2) : 1} stroke=${lv > 0 ? 'none' : DIM} stroke-width="1.4"/>`;
       })}
-      <path d="M96 46h228" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,.32)'} stroke-width="5" stroke-linecap="round"/>
-      <text x="210" y="74" text-anchor="middle" font-size="12.5" fill="#a39d94">Screen</text>
-      <rect x="130" y="420" width="160" height="46" rx="10" fill="none" stroke="rgba(238,234,228,.2)" stroke-width="1.4"/>
-      <rect x="130" y="466" width="160" height="12" rx="5" fill="none" stroke="rgba(238,234,228,.2)" stroke-width="1.4"/>
-      ${COLS.map((k) => {
-        const ids = this._ids[k];
-        const ys = spread(ids.length, 135, 375);
-        return svg`${ids.map((id, i) => ring(id, xs[k], ys[i]))}
-          ${sel === k ? svg`<rect x=${xs[k] - 26} y="106" width="52" height="298" rx="26" fill="none" stroke="#eeeae4" stroke-width="1.5" stroke-dasharray="5 6"/>` : nothing}
-          <rect class="hit" x=${xs[k] - 44} y="96" width="88" height="318" @click=${() => (this._col = sel === k ? 'all' : k)}/>`;
-      })}
-      ${left.map((y, i) => cap(this._ids.wall, i, 21, y, true))}
-      ${right.map((y, i) => cap(this._ids.wall, left.length + i, 389, y, true))}
-      ${[268, 380].map((x, i) => cap(this._ids.entry, i, x, 531, false))}
+      ${this._ids.glow.some(picked) ? svg`<rect x="82" y="26" width="256" height="21" rx="9" fill="none" stroke="#eeeae4" stroke-width="1.8" stroke-dasharray="4 5"/>` : nothing}
+      <path d="M96 56h228" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,.34)'} stroke-width="5" stroke-linecap="round"/>
+      <text x="210" y="82" text-anchor="middle" font-size="13.5" fill="#c9c3b9">Screen</text>
+      <rect x="130" y="420" width="160" height="46" rx="10" fill="none" stroke="rgba(238,234,228,.24)" stroke-width="1.4"/>
+      <rect x="130" y="466" width="160" height="12" rx="5" fill="none" stroke="rgba(238,234,228,.24)" stroke-width="1.4"/>
+      ${COLS.map((k) => (this._col === k ? svg`<rect x=${xs[k] - 30} y="102" width="60" height="306" rx="30" fill="none" stroke="rgba(238,234,228,.4)" stroke-width="1.2"/>` : nothing))}
+      ${spots.map((p) => (p.kind === 'ceil' ? ring(p.id, p.x, p.y) : cap(p)))}
     </svg>`;
   }
 

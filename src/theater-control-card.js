@@ -14,6 +14,7 @@ import { syncWatch } from './watch.js';
 import { SHOW } from './parts.js';
 import { SCRIPT_ID, SCENE_TEXT, followEntity, hasScript } from './parts.js';
 import { movieOf, renderMovie, movieCss } from './movie.js';
+import { startRun, stepRun, renderRun } from './progress.js';
 
 /* A plain symbol for the kind of app, drawn here. Your own pictures, set in Settings, take its place. */
 const APP_KINDS = [
@@ -22,7 +23,7 @@ const APP_KINDS = [
   [/f1|espn|sport|nba|nfl|mlb|nhl|racing/i, 'flag'], [/movie|film/i, 'film'],
 ];
 const appIcon = (name) => icons[(APP_KINDS.find(([re]) => re.test(name)) || [0, 'playbox'])[1]](30);
-const VERSION = '1.19.0';
+const VERSION = '1.20.0';
 
 const DEFAULTS = {
   title: 'Theater',
@@ -134,6 +135,7 @@ class TheaterControlCard extends LitElement {
     _scrub: { state: true },
     _usual: { state: true },
     _data: { state: true },
+    _artAr: { state: true },
   };
 
   static styles = [styles, noteCss, tileCss, movieCss];
@@ -467,14 +469,26 @@ class TheaterControlCard extends LitElement {
   /* ---------- scenes and power ---------- */
   _runScene(s) {
     this._haptic('medium');
-    this._starting = s.gen ? s.gen.id : s.script;
-    clearTimeout(this._startTimer);
-    this._startTimer = setTimeout(() => (this._starting = null), 1400);
     if (s.gen) {
-      this._lastGen = s.gen.id;
+      startRun(this, s);
       this._call('script', 'turn_on', { entity_id: s.script, variables: s.vars });
       this._extras(s.gen);
-    } else this._call('script', 'turn_on', { entity_id: s.script });
+    } else {
+      this._starting = s.script;
+      clearTimeout(this._startTimer);
+      this._startTimer = setTimeout(() => (this._starting = null), 1400);
+      this._call('script', 'turn_on', { entity_id: s.script });
+    }
+  }
+  /* A scene counts as on while its name is the last one run and its projector has not been switched off since. */
+  _sceneOn(s) {
+    const mode = this._st(this._config.entities.mode);
+    if (!mode || !s.mode || mode.state !== s.mode) return false;
+    const proj = this._st(this._config.entities.projector);
+    return !(s.gen && s.gen.projector === 'on' && proj && !this._isOn(proj));
+  }
+  willUpdate() {
+    stepRun(this);
   }
   /* Added devices a scene sets are sent straight from here, alongside the scene itself. */
   _extras(scene) {
@@ -593,7 +607,7 @@ class TheaterControlCard extends LitElement {
   }
   _allOff() {
     if (this._offGen) {
-      this._lastGen = this._offGen.gen.id;
+      startRun(this, this._offGen);
       this._call('script', 'turn_on', { entity_id: this._offGen.script, variables: this._offGen.vars });
       this._extras(this._offGen.gen);
     } else if (this._config.all_off) this._call('script', 'turn_on', { entity_id: this._config.all_off });
@@ -914,13 +928,16 @@ class TheaterControlCard extends LitElement {
     const c = this._config;
     const mode = this._st(c.entities.mode);
     const modeName = mode && this._up(mode) ? mode.state : '';
-    const live = modeName && modeName !== c.off_mode;
+    const cur = c.scenes.find((x) => x.mode === modeName);
+    const live = modeName && modeName !== c.off_mode && (!cur || this._sceneOn(cur));
+    const run = this._run;
+    const status = run ? (run.off ? 'Turning everything off' : `${run.name} is starting`) : live ? `${modeName} is on` : modeName === c.off_mode ? modeName : '';
     const now = c.clock === 'off' ? '' : new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: c.clock !== '24' });
     return html`
       <header class="top">
         <div class="brand">
           <h1>${c.title}</h1>
-          ${modeName ? html`<span class="mode">${live ? html`<i></i>` : nothing}${modeName}</span>` : nothing}
+          ${status ? html`<span class="mode">${status}</span>` : nothing}
         </div>
         ${missing.length || this._needSetup || (this._unset || []).length ? this._renderSetup(missing) : nothing}
         <div class="top-right">
@@ -1011,38 +1028,42 @@ class TheaterControlCard extends LitElement {
         ends = `Ends at ${new Date(Date.now() + left * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: c.clock !== '24' })}`;
       } else if (p.state === 'paused') ends = 'Paused';
       body = html`
-        <div class="np">
-          ${picUrl ? html`<div class="art"><img src=${picUrl} alt="" /></div>` : nothing}
-          <div class="np-text">
-            <h2 class="title">${a.media_title}</h2>
-            ${sub ? html`<p class="sub">${sub}</p>` : nothing}
-            ${ends ? html`<p class="ends">${ends}</p>` : nothing}
+        <div class="np ${!picUrl ? 'bare' : this._artAr > 1.25 ? 'wide' : ''}">
+          ${picUrl ? html`<div class="art" style="--ar:${this._artAr || 0.667}"><img src=${picUrl} alt="" @load=${(ev) => (this._artAr = Math.round((ev.target.naturalWidth / (ev.target.naturalHeight || 1)) * 1000) / 1000 || 0.667)} /></div>` : nothing}
+          <div class="np-side">
+            <div class="np-text">
+              <h2 class="title">${a.media_title}</h2>
+              ${sub ? html`<p class="sub">${sub}</p>` : nothing}
+              ${ends ? html`<p class="ends">${ends}</p>` : nothing}
+              ${dur ? html`<p class="left">${remaining(left)}</p>` : nothing}
+            </div>
+            <div class="np-ctl">
+              ${dur
+                ? html`<div class="progress">
+                    <theater-control-slider
+                      thin
+                      class="scrub"
+                      label="Playback position. Drag to jump."
+                      value-text=${clock(pos)}
+                      .min=${0}
+                      .max=${Math.round(dur)}
+                      .step=${1}
+                      .value=${Math.round(real)}
+                      @slide=${(ev) => (this._scrub = ev.detail.value)}
+                      @commit=${(ev) => this._seek(ev.detail.value)}
+                    ></theater-control-slider>
+                    <span>${clock(pos)}</span><span>-${clock(left)}</span>
+                  </div>`
+                : nothing}
+              <div class="transport">
+                <button class="round" aria-label="Back 10 seconds" @click=${() => this._skip(-1)}>${icons.back10(28)}</button>
+                <button class="round primary" aria-label=${playing ? 'Pause' : 'Play'} @click=${() => this._player('media_play_pause')}>
+                  ${playing ? icons.pause(32) : icons.play(32)}
+                </button>
+                <button class="round" aria-label="Forward 10 seconds" @click=${() => this._skip(1)}>${icons.fwd10(28)}</button>
+              </div>
+            </div>
           </div>
-        </div>
-        ${dur
-          ? html`<div class="progress">
-              <span>${clock(pos)}</span>
-              <theater-control-slider
-                thin
-                class="scrub"
-                label="Playback position. Drag to jump."
-                value-text=${clock(pos)}
-                .min=${0}
-                .max=${Math.round(dur)}
-                .step=${1}
-                .value=${Math.round(real)}
-                @slide=${(ev) => (this._scrub = ev.detail.value)}
-                @commit=${(ev) => this._seek(ev.detail.value)}
-              ></theater-control-slider>
-              <span>-${clock(left)}</span>
-            </div>`
-          : nothing}
-        <div class="transport">
-          <button class="round" aria-label="Back 10 seconds" @click=${() => this._skip(-1)}>${icons.back10(28)}</button>
-          <button class="round primary" aria-label=${playing ? 'Pause' : 'Play'} @click=${() => this._player('media_play_pause')}>
-            ${playing ? icons.pause(32) : icons.play(32)}
-          </button>
-          <button class="round" aria-label="Forward 10 seconds" @click=${() => this._skip(1)}>${icons.fwd10(28)}</button>
         </div>
       `;
     } else {
@@ -1091,17 +1112,20 @@ class TheaterControlCard extends LitElement {
 
   _renderScenes() {
     const c = this._config;
-    const mode = this._st(c.entities.mode);
     const pv = this._preview;
+    const run = this._run;
     return html`
       <section class="scenes" aria-label="Scenes">
         ${c.scenes.map((s) => {
           const st = this._st(s.script);
-          const running = s.gen ? (st && st.state === 'on' && this._lastGen === s.gen.id) || this._starting === s.gen.id : (st && st.state === 'on') || this._starting === s.script;
-          const on = !!mode && !!s.mode && mode.state === s.mode;
+          const mine = run && s.gen && run.id === s.gen.id ? run : null;
+          const running = s.gen ? !!mine : (st && st.state === 'on') || this._starting === s.script;
+          const on = !run && !running && this._sceneOn(s);
+          const line = mine ? mine.line : running ? 'Starting' : on ? 'On now' : s.detail || '';
           return html`
             <button
-              class="scene ${on ? 'on' : ''} ${running ? 'running' : ''}"
+              class="scene ${on ? 'on' : ''} ${running ? 'running' : ''} ${mine ? 'steps' : ''}"
+              style=${mine ? `--done:${mine.pct}%` : ''}
               aria-pressed=${on}
               ?disabled=${!st}
               @pointerdown=${(e) => this._sceneDown(s, e)}
@@ -1112,10 +1136,11 @@ class TheaterControlCard extends LitElement {
               @click=${() => this._sceneClick(s)}
             >
               <span class="ico">${(icons[s.icon] || icons.film)(24)}</span>
-              <span class="txt"><b>${s.name}</b><small>${running ? 'Starting' : s.detail || ''}</small></span>
+              <span class="txt"><b>${s.name}</b><small>${line}</small></span>
             </button>
           `;
         })}
+        ${run ? renderRun(run) : nothing}
         ${pv
           ? html`
               <div class="veil" @pointerdown=${(e) => { e.stopPropagation(); this._preview = null; }}></div>
@@ -1221,47 +1246,53 @@ class TheaterControlCard extends LitElement {
     `;
   }
 
-  _renderPlan(byRole) {
+  /* The room from above, drawn with crisp shapes only. Every light shows its own state and color. */
+  _renderPlan() {
     const room = this._config.room;
     const projOn = this._isOn(this._st(this._config.entities.projector));
-    const lamp = (lvl) => (lvl > 0 ? `rgba(255,184,102,${(0.45 + 0.55 * lvl).toFixed(2)})` : 'rgba(238,234,228,0.2)');
-    const glow = (lvl) => (lvl > 0 ? 0.12 + Math.sqrt(lvl) * 0.5 : 0).toFixed(2);
-    const rows = Math.max(1, Number(room.ceiling_rows) || 1);
-    const ceil = byRole.ceiling ?? 0;
-    const sc = byRole.sconces ?? 0;
-    const en = byRole.entry ?? 0;
+    const OFF = 'rgba(238,234,228,0.42)';
+    const L = this._sceneSt && this._sceneSt.lighting;
+    const ids = (role) => (this._config.lights.find((l) => l.role === role) || { ids: [] }).ids;
+    const look = (id) => {
+      const s = this._st(id);
+      if (!s || s.state !== 'on') return null;
+      const b = s.attributes.brightness;
+      const rgb = s.attributes.rgb_color;
+      return { c: rgb ? `rgb(${rgb.join(',')})` : '#ffb866', o: (0.55 + 0.45 * (b == null ? 1 : b / 255)).toFixed(2) };
+    };
     const spread = (n, a, b) => Array.from({ length: n }, (_, i) => (n === 1 ? (a + b) / 2 : a + (i * (b - a)) / (n - 1)));
-    const dots = [];
-    spread(rows, 46, 132).forEach((y) => [34, 58, 82, 106].forEach((x) => dots.push([x, y])));
-    const left = spread(Math.max(0, Number(room.sconces_left) || 0), 42, 138);
-    const right = spread(Math.max(0, Number(room.sconces_right) || 0), 52, 112);
+    /* Columns from Settings when they are chosen, otherwise a plain 3 by 4 grid that follows the whole ceiling. */
+    const ceil = ids('ceiling');
+    const own = L && ceil.length > 1 ? [L.columns.left, L.columns.center, L.columns.right] : null;
+    const cols = own && own.flat().every((id) => ceil.includes(id)) ? own : [0, 1, 2].map(() => Array(4).fill(ceil[0]));
+    const dots = cols.flatMap((col, c) => spread(col.length, 46, 132).map((y, i) => [40 + c * 30, y, look(col[i])]));
+    const wall = ids('sconces');
+    const entry = ids('entry');
+    const at = (list, i) => look(list[Math.min(i, list.length - 1)]);
+    const nL = Math.max(0, Number(room.sconces_left) || 0);
+    const cap = (x, y, w, h, k) => svg`<rect x=${x - w / 2} y=${y - h / 2} width=${w} height=${h} rx="3" fill=${k ? k.c : '#0a0a0a'} opacity=${k ? k.o : 1} stroke=${k ? 'none' : OFF} stroke-width="1.3"/>`;
+    const glow = ((L && L.glow) || []).filter((id) => this._st(id));
     return svg`
       <svg class="plan" viewBox="0 0 140 184" role="img" aria-label="Room plan showing which lights are on">
-        <defs>
-          <radialGradient id="tcc-lamp"><stop offset="0" stop-color="#ffb866" stop-opacity="0.6"/><stop offset="1" stop-color="#ffb866" stop-opacity="0"/></radialGradient>
-          <radialGradient id="tcc-screen"><stop offset="0" stop-color="#dde6fa" stop-opacity="0.55"/><stop offset="1" stop-color="#dde6fa" stop-opacity="0"/></radialGradient>
-        </defs>
-        <path d="M94 176H7V7h126v169h-11" fill="none" stroke="rgba(238,234,228,0.26)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-        ${projOn ? svg`<ellipse cx="70" cy="18" rx="50" ry="22" fill="url(#tcc-screen)"/>` : nothing}
-        <path d="M32 15h76" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,0.3)'} stroke-width="2.6" stroke-linecap="round"/>
-        <rect x="42" y="150" width="56" height="15" rx="4" fill="none" stroke="rgba(238,234,228,0.2)" stroke-width="1.2"/>
-        ${dots.map(([x, y]) => svg`<circle cx=${x} cy=${y} r="19" fill="url(#tcc-lamp)" opacity=${glow(ceil)}/>`)}
-        ${dots.map(([x, y]) => svg`<circle cx=${x} cy=${y} r="2.4" fill=${lamp(ceil)}/>`)}
-        ${left.map((y) => svg`<circle cx="11" cy=${y} r="19" fill="url(#tcc-lamp)" opacity=${glow(sc)}/><rect x="9" y=${y - 5} width="3.4" height="10" rx="1.2" fill=${lamp(sc)}/>`)}
-        ${right.map((y) => svg`<circle cx="129" cy=${y} r="19" fill="url(#tcc-lamp)" opacity=${glow(sc)}/><rect x="127.6" y=${y - 5} width="3.4" height="10" rx="1.2" fill=${lamp(sc)}/>`)}
-        ${[88, 127].map((x) => svg`<circle cx=${x} cy="173" r="17" fill="url(#tcc-lamp)" opacity=${glow(en)}/><rect x=${x - 5} y="171" width="10" height="3.4" rx="1.2" fill=${lamp(en)}/>`)}
+        <path d="M76 176H7V7h126v169" fill="none" stroke="rgba(238,234,228,0.34)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        ${glow.map((id, i) => {
+          const k = look(id);
+          const w = 76 / glow.length;
+          return svg`<rect x=${32 + i * w + 0.5} y="11" width=${w - 1} height="4" rx="2" fill=${k ? k.c : 'none'} opacity=${k ? k.o : 1} stroke=${k ? 'none' : OFF} stroke-width="1"/>`;
+        })}
+        <path d="M34 20h72" stroke=${projOn ? '#dde6fa' : 'rgba(238,234,228,0.34)'} stroke-width="3" stroke-linecap="round"/>
+        <rect x="46" y="150" width="48" height="13" rx="4" fill="none" stroke="rgba(238,234,228,0.3)" stroke-width="1.3"/>
+        ${dots.map(([x, y, k]) => svg`<circle cx=${x} cy=${y} r="4.6" fill=${k ? k.c : 'none'} opacity=${k ? k.o : 1} stroke=${k ? 'none' : OFF} stroke-width="1.4"/>`)}
+        ${wall.length ? spread(nL, 42, 138).map((y, i) => cap(7, y, 6, 15, at(wall, i))) : nothing}
+        ${wall.length ? spread(Math.max(0, Number(room.sconces_right) || 0), 56, 116).map((y, i) => cap(133, y, 6, 15, at(wall, nL + i))) : nothing}
+        ${entry.length ? [88, 122].map((x, i) => cap(x, 176, 15, 6, at(entry, i))) : nothing}
       </svg>
     `;
   }
 
   _renderLights() {
     const c = this._config;
-    const byRole = {};
-    const pcts = c.lights.map((l) => {
-      const pct = this._lightPct(l);
-      if (l.role) byRole[l.role] = pct / 100;
-      return pct;
-    });
+    const pcts = c.lights.map((l) => this._lightPct(l));
     const followId = this._followAuto || c.entities.follow;
     const follow = this._st(followId);
     const followOn = !!follow && follow.state === 'on';
@@ -1277,7 +1308,7 @@ class TheaterControlCard extends LitElement {
           </div>
         </div>
         <div class="lights-body">
-          ${this._renderPlan(byRole)}
+          ${this._renderPlan()}
           <div class="bars">
             ${c.lights.map((l, i) => {
               const s = l.ids.map((id) => this._st(id)).find(Boolean);

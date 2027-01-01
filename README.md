@@ -5,7 +5,7 @@ Control screens for a home theater in Home Assistant. One card file gives you fi
 - **Theater**: now playing, scenes, volume, lights and power.
   - **Screen glow** (optional): light strips behind the screen get their own brightness bar, effects, a color target and a level in every scene. They go dark on play, come back on pause and fade up at the end. Choose the strips under **Settings**, **Lighting**, **Groups**, **Screen glow**. With **Match the movie** on, the glow takes the two main colors of the artwork, left and right, and the **Colors** button on the Lighting tab sets your own pair for a movie.
   - **Movie mode** (optional): a stripped-down playback screen with only the cover art, play/pause and power. Turn it on under **Settings**, **Movie mode**.
-- **Lighting**: room plan, looks, groups and color for the theater lights.
+- **Lighting**: room plan, looks, levels and color for the theater lights. Tap a light on the plan, or drag across several, to set them together.
 - **Basement**: audio rooms, TVs and music.
 - **Settings**: devices, scenes, lights, rooms, phones, shortcuts and health. Nothing is typed into a file.
 

@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.20', 'A clearer look on every tab. Theater: the running scene says On now, a starting scene shows each step as it finishes, the poster is bigger with the controls beside it, and the small room plan is crisp. Lighting: Looks, Levels and Color are three sections, you can tap or drag across lights on the plan and set them together, and phones get the plan as a slim strip. Basement: bigger music artwork, and rooms that are off fold to one line. Small text is larger and brighter throughout.'],
   ['1.19', 'Messaging is gone: the Message tab, notes on the theater screens and Message the house. The phone list and the doorbell note stay, under Settings, Phones.'],
   ['1.18', 'Match the movie gives the screen glow the two main colors of the artwork, left and right, and a Colors button lets you set your own pair for any movie.'],
   ['1.17', 'Screen glow: light strips behind the screen get their own group, effects, a color target, a place in every scene, and follow the movie by going dark on play and returning on pause.'],

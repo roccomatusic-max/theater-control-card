@@ -239,18 +239,25 @@
       else if (domain === 'script' && (id === 'script.theater_scene' || id === 'script.theater_control_scene')) {
         const v = data.variables || {};
         set(id, 'on');
-        setTimeout(() => {
-          ['projector', 'receiver'].forEach((k) => { const e = v[k + '_id']; if (!S[e]) return; if (v[k] === 'on') set(e, 'on', k === 'receiver' ? { volume_level: S[e].attributes.volume_level ?? 0.45, source: v.source || S[e].attributes.source || 'Apple TV', sound_mode_raw: v.source === 'Game' ? 'STEREO' : 'DOLBY ATMOS' } : {}); if (v[k] === 'off') set(e, 'off', { is_volume_muted: false }); });
+        /* Paced like the real script: things switch on first, the receiver takes five seconds before its input is set, and things switch off last. */
+        const power = (k, want) => { const e = v[k + '_id']; if (!S[e] || v[k] !== want) return; if (want === 'on') set(e, 'on', k === 'receiver' ? { volume_level: S[e].attributes.volume_level ?? 0.45, source: S[e].attributes.source || 'Apple TV', sound_mode_raw: v.source === 'Game' ? 'STEREO' : 'DOLBY ATMOS' } : {}); else set(e, 'off', { is_volume_muted: false }); };
+        const wait = v.receiver === 'on' ? 5000 : 0;
+        const at = (ms, fn) => setTimeout(() => { fn(); push(); }, ms);
+        at(500, () => power('projector', 'on'));
+        at(1100, () => power('receiver', 'on'));
+        at(1300 + wait, () => {
           if (v.receiver !== 'off' && v.source && S[v.receiver_id]) set(v.receiver_id, null, { source: v.source });
           if (v.player === 'pause') play(false);
+        });
+        at(1900 + wait, () => (v.lights || []).forEach((l) => [].concat(l.entity_id).forEach((e) => S[e] && light(e, l.brightness_pct, l.kelvin ? { color_temp_kelvin: l.kelvin } : l.hs ? { hs_color: l.hs } : undefined))));
+        at(2500 + wait, () => {
+          power('receiver', 'off'); power('projector', 'off');
           if (v.projector === 'off') set(ATV, 'standby', { media_title: undefined, entity_picture: undefined });
           else if (v.projector === 'on' && v.source === 'Apple TV') film();
           else if (v.projector === 'on') set(ATV, 'idle', { media_title: undefined, entity_picture: undefined });
-          (v.lights || []).forEach((l) => [].concat(l.entity_id).forEach((e) => S[e] && light(e, l.brightness_pct, l.kelvin ? { color_temp_kelvin: l.kelvin } : l.hs ? { hs_color: l.hs } : undefined)));
           if (S['input_text.theater_scene']) set('input_text.theater_scene', v.scene_name || '');
           set(id, 'off');
-          push();
-        }, 1900);
+        });
       }
       else if (domain === 'script') { set(id, 'on'); setTimeout(() => { scenes[id] && scenes[id](); set(id, 'off'); push(); }, 1900); }
       else if (domain === 'remote') { const d = { skip_forward: 10, skip_backward: -10 }[data.command]; if (d) set(ATV, null, { media_position: Math.max(0, pos() + d), media_position_updated_at: now() }); }
