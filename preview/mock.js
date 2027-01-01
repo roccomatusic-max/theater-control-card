@@ -271,7 +271,7 @@
         if (service === 'volume_mute') set(id, null, { is_volume_muted: data.is_volume_muted });
         if (service === 'select_source' && id === ATV && window.__mock.appFails) throw new Error('Command failed: Launch app failed');
         if (service === 'turn_on' && id === ATV && window.__mock.wontWake) return;
-        if (service === 'select_source') set(id, null, id === ATV ? { source: data.source, app_name: data.source, app_id: (WATCH_APPS.find((w) => w[1] === data.source) || [])[2] || 'app.' + data.source, media_title: undefined, entity_picture: undefined } : { source: data.source });
+        if (service === 'select_source') set(id, null, id === ATV ? { app_name: undefined, app_id: undefined, media_title: undefined, entity_picture: undefined } : { source: data.source });
         if (service === 'select_source' && id === ATV && ['off', 'standby', 'playing', 'paused'].includes(S[id].state)) set(id, 'idle');
         if (service === 'play_media' && id === ATV) playMedia(data);
         if (service === 'turn_on' && id === ATV) { set(id, 'idle', { app_name: 'Home', app_id: 'com.apple.HeadBoard' }); return; }
@@ -402,6 +402,7 @@
      Disney+ and Hulu app links start the movie, Apple TV and Hulu web links stop on the movie's page, Peacock and Netflix only open. */
   let lastLink = 0;
   let pending = '';
+  let pendingApp = null;
   function playMedia(data) {
     const url = String(data.media_content_id || '');
     const app = WATCH_APPS.find(([re]) => re.test(url));
@@ -419,13 +420,16 @@
     const starts = app[1] === 'Disney+' || /^hulu:\/\//.test(url);
     const page = app[1] === 'Apple TV' || (app[1] === 'Hulu' && !starts);
     pending = page ? title : '';
+    pendingApp = app;
+    /* Like Home Assistant: the app is named only while it plays. On a movie's page, or just open, nothing is reported. */
     setTimeout(() => {
-      set(ATV, starts ? 'playing' : 'idle', { app_name: app[1], app_id: app[2], source: app[1], media_title: starts ? title : undefined, entity_picture: undefined, media_duration: starts ? 6600 : undefined, media_position: 0, media_position_updated_at: now() });
+      if (starts) set(ATV, 'playing', { app_name: app[1] === 'Apple TV' ? 'TV' : app[1], app_id: app[2], media_title: title, entity_picture: undefined, media_duration: 6600, media_position: 0, media_position_updated_at: now() });
+      else set(ATV, 'idle', { app_name: undefined, app_id: undefined, media_title: undefined, entity_picture: undefined, media_duration: undefined });
       push();
     }, 1400);
   }
   function remoteKey(cmd) {
-    if (cmd === 'select' && pending && S[ATV].state !== 'playing') { set(ATV, 'playing', { media_title: pending, media_duration: 6600, media_position: 0, media_position_updated_at: now() }); pending = ''; }
+    if (cmd === 'select' && pending && S[ATV].state !== 'playing') { set(ATV, 'playing', { app_name: pendingApp[1] === 'Apple TV' ? 'TV' : pendingApp[1], app_id: pendingApp[2], media_title: pending, media_duration: 6600, media_position: 0, media_position_updated_at: now() }); pending = ''; }
     if (cmd === 'home') { pending = ''; set(ATV, 'idle', { app_name: 'Home', app_id: 'com.apple.HeadBoard', media_title: undefined, entity_picture: undefined }); }
   }
   window.__mock = { S, set, light, lights, push, scenes, play, CEIL, sent: [], calls: [] };

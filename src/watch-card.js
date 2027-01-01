@@ -708,10 +708,15 @@ class TheaterWatchCard extends TcBase {
   }
   _renderRun(run, p) {
     const awake = !!p && !ASLEEP.includes(p.state) && !GONE.includes(p.state);
-    const inApp = awake && isApp(run.service, p.attributes);
-    const playing = inApp && p.state === 'playing';
-    const waited = run.sent && Date.now() - run.t > 12000;
-    const stuck = run.sent && (!!run.fail || (waited && !inApp));
+    /* Home Assistant names the Apple TV's app only while that app is playing something. A movie's page, a search
+       screen or a menu all look the same from here, so "the Apple TV took it" is as much as can be known until
+       the movie starts. */
+    const seen = awake && isApp(run.service, p.attributes);
+    const took = run.sent && !run.fail;
+    const playing = seen && p.state === 'playing';
+    const paused = seen && p.state === 'paused';
+    const inApp = seen || took;
+    const stuck = run.sent && !!run.fail;
     const canRemote = !!this._st(this._stg.entities.remote);
     const step = (ok, text) => html`<li class=${ok ? 'ok' : ''}>${ok ? check : dash}${text}</li>`;
     let hint;
@@ -723,21 +728,20 @@ class TheaterWatchCard extends TcBase {
     else if (run.fail) hint = `The Apple TV would not open ${run.name}. What it said: ${said(run.fail)}.`;
     else if (!run.sent && run.note) hint = run.note;
     else if (!run.sent) hint = run.scene ? `Starting ${run.scene} and waking the Apple TV.` : 'Sending it to the Apple TV.';
-    else if (stuck) hint = `${run.name} did not open.`;
-    else if (run.paid && inApp) hint = `Confirm ${run.kind === 'buy' ? 'the purchase' : 'the rental'}${run.price ? ` of ${money(run.price)}` : ''} on the TV, with the remote. This panel never pays for anything.`;
+    else if (run.paid) hint = `The Apple TV took it. Confirm ${run.kind === 'buy' ? 'the purchase' : 'the rental'}${run.price ? ` of ${money(run.price)}` : ''} on the TV, with the remote. This panel never pays for anything.`;
     else if (playing) hint = `Playing on ${run.name}.`;
-    else if (inApp && run.opened && run.refused) hint = `${run.name} is open, but the Apple TV refused the link to the movie (it said: ${said(run.refused)}). Go to its search with the arrows, then type the title from here.`;
-    else if (inApp && run.opened) hint = `${run.name} is open. Go to its search with the arrows, then type the title from here.`;
-    else if (inApp) hint = `If ${run.name} is showing the movie's page, press Play. If it is not, open its search with the arrows and type the title from here.`;
-    else hint = `Opening ${run.name}.`;
+    else if (paused) hint = `Paused on ${run.name}.`;
+    else if (run.opened && run.refused) hint = `${run.name} was opened, but the Apple TV refused the link to the movie (it said: ${said(run.refused)}). Go to its search with the arrows, then type the title from here.`;
+    else if (run.opened) hint = `${run.name} should be open now. Go to its search with the arrows, then type the title from here.`;
+    else hint = `The Apple TV took it. If ${run.name} is showing the movie's page, press Play. If it shows something else, open its search with the arrows and type the title from here. This panel can only be sure once the movie is playing.`;
 
     if (run.sent && (run.fail || (!run.paid && (stuck || (inApp && !playing))))) {
       const free = !run.paid;
       const tryTv = free && run.where !== 'wake' && run.tv && run.how !== 'tv' && run.from !== 'apple' && !SERVICES[run.from].apart;
       actions = html`<div class="wacts">
         ${free && inApp && !run.opened && canRemote ? html`<button class="watch" @click=${() => this._remote('select')}>${icons.play(22)}Press Play</button>` : nothing}
-        ${run.fail ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, run.paid, run.paid ? undefined : run.how)}>Try again</button>` : nothing}
-        ${free && stuck && !run.fail ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, false, 'open')}>Open ${SERVICES[run.from].name}</button>` : nothing}
+        ${run.fail || (took && !seen) ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, run.paid, run.paid ? undefined : run.how)}>${run.fail ? 'Try again' : 'Send again'}</button>` : nothing}
+        ${free && took && !seen && !run.opened ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, false, 'open')}>Open ${SERVICES[run.from].name}</button>` : nothing}
         ${tryTv ? html`<button class="key" @click=${() => this._start(this._movieOf(run), run.opt, false, 'tv')}>Open in the ${STORE_NAME} app</button>` : nothing}
         ${free && this._canType() && inApp ? html`<button class="key" @click=${() => this._type(run.title, true)}>Type the title into search</button>` : nothing}
       </div>`;
@@ -749,7 +753,7 @@ class TheaterWatchCard extends TcBase {
           <h2>${run.title}</h2>
           <p class="meta">${run.name} \u00b7 ${run.paid ? `${run.kind === 'buy' ? 'Buy' : 'Rent'}${run.price ? ` ${money(run.price)}` : ''}` : run.kind === 'owned' ? 'You own this' : 'Included, no extra cost'}</p>
           <ul class="wsteps">
-            ${run.scene ? step(this._sceneOn({ name: run.scene }), `${run.scene} is on`) : nothing} ${step(awake, 'Apple TV is awake')} ${step(inApp, `${run.name} is open`)}
+            ${run.scene ? step(this._sceneOn({ name: run.scene }), `${run.scene} is on`) : nothing} ${step(awake, 'Apple TV is awake')} ${step(inApp, run.opened ? `${run.name} opened` : `Sent to ${run.name}`)}
             ${run.paid || run.opened ? nothing : step(playing, 'Playing')}
           </ul>
         </div>
