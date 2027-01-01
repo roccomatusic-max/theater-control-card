@@ -3,7 +3,7 @@ import { TcBase } from './base.js';
 import { icons } from './icons.js';
 import { styles } from './styles.js';
 import { extra } from './extra.js';
-import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money, isOwned, toggleOwned } from './catalog.js';
+import { Catalog, cleanKey, SERVICES, SERVICE_IDS, STORE_NAME, GENRES, DEFAULT_STYLE, plan, tagOf, linkFor, appFor, isApp, money, toggleOwned, rankTitles, shorten, readIntent, titleFloor, worthRetry } from './catalog.js';
 import { watchCss } from './watch-css.js';
 import { SCENE_TEXT, SCRIPT_ID, hasScript } from './parts.js';
 import { sceneVars } from './settings-model.js';
@@ -15,6 +15,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = svg`<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 const dash = svg`<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7.5" opacity=".45"/></svg>`;
 const keys = svg`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8"/></svg>`;
+const cross = svg`<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`;
+/* The small mark for a movie you own: a shelf tag, empty or ticked. */
+const ownedOff = svg`<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.8h10a1.2 1.2 0 0 1 1.2 1.2v15l-6.2-3.6L5.8 20V5A1.2 1.2 0 0 1 7 3.8z"/><path d="M12 8v5M9.5 10.5h5"/></svg>`;
+const ownedOn = svg`<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M7 3.2h10A1.8 1.8 0 0 1 18.8 5v15a.6.6 0 0 1-.9.52L12 17.1l-5.9 3.42a.6.6 0 0 1-.9-.52V5A1.8 1.8 0 0 1 7 3.2z"/><path d="M9 10.6l2.2 2.2L15.2 8.6" fill="none" stroke="#0a0a0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const runtime = (min) => (!min ? '' : min >= 60 ? `${Math.floor(min / 60)} hr${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`);
 
 /* The Watch tab: a wall of movies from every service you have, and the Apple TV's remote.
@@ -28,6 +32,7 @@ class TheaterWatchCard extends TcBase {
     _genre: { state: true },
     _q: { state: true },
     _movies: { state: true },
+    _found: { state: true },
     _next: { state: true },
     _busy: { state: true },
     _err: { state: true },
@@ -51,6 +56,7 @@ class TheaterWatchCard extends TcBase {
     this._genre = '';
     this._q = '';
     this._movies = null;
+    this._found = null;
     this._next = '';
     this._busy = false;
     this._err = null;
@@ -84,11 +90,10 @@ class TheaterWatchCard extends TcBase {
       return;
     }
     const ask = ++this._ask;
-    const q = this._q.trim();
     this._busy = true;
     this._err = null;
     try {
-      const r = q.length >= 2 ? await this._cat.search(q) : await this._cat.browse({ services: W.services, only: this._only, free: this._free, genre: this._genre, cursor: fresh ? '' : this._next });
+      const r = await this._cat.browse({ services: W.services, only: this._only, free: this._free, genre: this._genre, cursor: fresh ? '' : this._next });
       if (ask !== this._ask) return;
       const seen = new Set(fresh ? [] : (this._movies || []).map((m) => m.id));
       const add = r.movies.filter((m) => !seen.has(m.id) && seen.add(m.id));
@@ -108,11 +113,76 @@ class TheaterWatchCard extends TcBase {
     const wall = this.renderRoot.querySelector('.wall');
     if (wall) wall.scrollTop = 0;
   }
+  /* Search answers in three steps, each on top of the last: movies this device already knows, at once;
+     the catalog's own title search, a quarter of a second after the last key; and, once typing has
+     settled, movies whose kind, decade or story fit the words. */
   _search(v) {
     this._q = v;
+    const q = v.trim();
     clearTimeout(this._qTimer);
-    /* Each search is one lookup against the day's allowance, so wait until typing stops. */
-    this._qTimer = setTimeout(() => this._load(true), 700);
+    clearTimeout(this._aTimer);
+    this._ask++;
+    this._err = null;
+    if (q.length < 2 || !this._cat) {
+      this._found = null;
+      this._busy = false;
+      if (!this._movies) this._load(true);
+      return;
+    }
+    const top = rankTitles(q, this._cat.known(), this._stg.watch, Math.max(0.6, titleFloor(readIntent(q)))).slice(0, 40).map((r) => r.m);
+    this._found = { q, top, about: [], label: '', t: true, a: true };
+    this._qTimer = setTimeout(() => this._find(q), 250);
+    this._aTimer = setTimeout(() => this._findAbout(q), 650);
+    const wall = this.renderRoot.querySelector('.wall');
+    if (wall) wall.scrollTop = 0;
+  }
+  async _find(q) {
+    const ask = this._ask;
+    const W = this._stg.watch;
+    const intent = readIntent(q);
+    const show = (extra) => {
+      if (ask !== this._ask) return -1;
+      const ranked = rankTitles(q, [...extra, ...this._cat.known()], W, titleFloor(intent)).slice(0, 40);
+      this._found = { ...this._found, top: ranked.map((r) => r.m) };
+      return ranked[0] ? ranked[0].score : 0;
+    };
+    try {
+      const first = (await this._cat.search(q)).movies;
+      const best = show(first);
+      if (best < 0) return;
+      /* Nothing close: most likely a slip of the fingers. Ask again with the words cut short, then let the matching sort it out. */
+      if (best < 0.8 && worthRetry(intent)) {
+        const more = await Promise.all(shorten(q).map((v) => this._cat.search(v).then((r) => r.movies, () => [])));
+        if (show([...first, ...more.flat()]) < 0) return;
+      }
+    } catch (e) {
+      if (ask !== this._ask) return;
+      this._err = { code: e.code || 'api', text: e.message || 'The movie catalog did not answer.' };
+    }
+    if (ask === this._ask) this._found = { ...this._found, t: false };
+  }
+  async _findAbout(q) {
+    const ask = this._ask;
+    const intent = readIntent(q);
+    let about = [];
+    if (intent && !(intent.plain && q.length < 4)) {
+      try {
+        about = (await this._cat.about({ services: this._stg.watch.services, ...intent })).movies;
+      } catch (_) {
+        /* The title search reports trouble with the catalog; one note is enough. */
+      }
+    }
+    if (ask === this._ask) this._found = { ...this._found, about, label: about.length ? intent.label : '', a: false };
+  }
+  _clearSearch() {
+    this._search('');
+    const box = this.renderRoot.querySelector('.finder input');
+    if (box) box.focus();
+  }
+  _retry() {
+    const q = this._q.trim();
+    if (q.length >= 2) this._search(this._q);
+    else this._load(true);
   }
   async _saveWatch(patch) {
     const saved = (this._data.settings && this._data.settings.watch) || {};
@@ -312,8 +382,12 @@ class TheaterWatchCard extends TcBase {
     const W = st.watch;
     if (!W.key) return this._renderNeedKey();
     const mine = W.services.filter((s) => SERVICES[s]);
-    const searching = this._q.trim().length >= 2;
-    const list = this._movies || [];
+    const F = this._q.trim().length >= 2 ? this._found : null;
+    const searching = !!F;
+    const list = F ? F.top : this._movies || [];
+    const inTop = new Set(list.map((m) => m.id));
+    const about = F ? F.about.filter((m) => !inTop.has(m.id)) : [];
+    const waiting = F ? F.t || F.a : this._busy;
     return html`
       <div class="bar1">
         <div class="seg" role="group" aria-label="Service">
@@ -323,28 +397,30 @@ class TheaterWatchCard extends TcBase {
         <button class="pill ${this._free ? 'on' : ''}" aria-pressed=${this._free} ?disabled=${searching || !!this._only} @click=${() => this._filter({ _free: !this._free })}>No extra cost</button>
         <label class="finder">
           ${icons.search(20)}
-          <input type="search" aria-label="Search movies" placeholder="Search movies" .value=${this._q} @input=${(e) => this._search(e.target.value)} />
+          <input type="search" aria-label="Search movies" placeholder="Title, or a kind of movie" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" .value=${this._q} @input=${(e) => this._search(e.target.value)} />
+          ${this._q ? html`<button class="clr" aria-label="Clear search" @click=${(e) => { e.preventDefault(); this._clearSearch(); }}>${cross}</button>` : nothing}
         </label>
       </div>
       <div class="bar2" role="group" aria-label="Kind of movie">
         ${GENRES.map(([id, name]) => html`<button class="pill ${!searching && this._genre === id ? 'on' : ''}" aria-pressed=${!searching && this._genre === id} ?disabled=${searching} @click=${() => this._filter({ _genre: id })}>${name}</button>`)}
       </div>
-      ${this._err ? html`<div class="note" role="alert"><span>${this._err.text}</span><button class="val" @click=${() => this._load(true)}>Try again</button></div>` : nothing}
+      ${this._err ? html`<div class="note" role="alert"><span>${this._err.text}</span><button class="val" @click=${() => this._retry()}>Try again</button></div>` : nothing}
       ${this._err && this._err.code === 'key'
         ? html`<div class="keyrow again">
             <input class="field" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Catalog key" placeholder="Or paste the key again here" .value=${this._keyDraft} @input=${(e) => (this._keyDraft = e.target.value)} />
             <button class="cta" ?disabled=${!this._keyDraft.trim()} @click=${() => this._saveKey()}>Save</button>
           </div>`
         : nothing}
-      <div class="wall" aria-busy=${this._busy}>
-        ${!list.length && this._busy ? Array.from({ length: 14 }, () => html`<div class="pc ghost"></div>`) : nothing}
-        ${!list.length && !this._busy && !this._err
-          ? html`<p class="empty">${searching ? `Nothing found for "${this._q.trim()}".` : !mine.length ? 'No services are switched on. Choose yours under Settings, Watch.' : 'Nothing to show for this choice.'}</p>`
+      <div class="wall" aria-busy=${waiting}>
+        ${!list.length && !about.length && waiting ? Array.from({ length: 14 }, () => html`<div class="pc ghost"></div>`) : nothing}
+        ${!list.length && !about.length && !waiting && !this._err
+          ? html`<p class="empty">${searching ? `Nothing found for "${this._q.trim()}". Try fewer words, or a kind of movie such as "funny 90s".` : !mine.length ? 'No services are switched on. Choose yours under Settings, Watch.' : 'Nothing to show for this choice.'}</p>`
           : nothing}
         ${list.map((m) => this._renderPoster(m))}
-        ${this._next && list.length ? html`<button class="more" ?disabled=${this._busy} @click=${() => this._load(false)}>${this._busy ? 'Loading' : 'Show more'}</button>` : nothing}
+        ${about.length ? html`<p class="grp">${F.label}</p>${about.map((m) => this._renderPoster(m))}` : nothing}
+        ${!searching && this._next && list.length ? html`<button class="more" ?disabled=${this._busy} @click=${() => this._load(false)}>${this._busy ? 'Loading' : 'Show more'}</button>` : nothing}
       </div>
-      ${list.length ? html`<p class="legend"><span class="tag inc">Service</span> included with what you have <span class="tag pay">Rent $</span> costs extra on ${STORE_NAME}${(W.owned || []).length ? html` <span class="tag own">Owned</span> yours already` : nothing}</p>` : nothing}
+      ${list.length || about.length ? html`<p class="legend"><span class="tag inc">Service</span> included with what you have <span class="tag pay">Rent $</span> costs extra on ${STORE_NAME}${(W.owned || []).length ? html` <span class="tag own">Owned</span> yours already` : nothing}</p>` : nothing}
     `;
   }
   _renderPoster(m) {
@@ -388,7 +464,10 @@ class TheaterWatchCard extends TcBase {
     const player = st.devices.mainName || 'Apple TV';
     const close = () => (this._open = null);
     return html`<div class="dt" role="dialog" aria-modal="true" aria-label=${m.title} @keydown=${(e) => e.key === 'Escape' && close()}>
-      <div class="dt-top"><button class="backb" @click=${close}>${icons.left(20)}All movies</button></div>
+      <div class="dt-top">
+        <button class="backb" @click=${close}>${icons.left(20)}All movies</button>
+        <button class="own-btn" aria-pressed=${!!p.own} aria-label=${`I own this on ${STORE_NAME}`} title=${p.own ? 'You own this. Tap to unmark.' : `I own this on ${STORE_NAME}`} @click=${() => this._toggleOwned(m, !!p.own)}>${p.own ? ownedOn : ownedOff}</button>
+      </div>
       <div class="dt-body">
         <div class="dt-art ${art ? '' : 'bare'}">${art ? html`<img alt="" src=${m.big} @error=${() => { this._broken.add(`big:${m.id}`); this.requestUpdate(); }} />` : html`<span>${m.title}</span>`}</div>
         <div class="dt-side">
@@ -420,10 +499,6 @@ class TheaterWatchCard extends TcBase {
                 <p class="quiet">Either button opens the movie in the ${STORE_NAME} app. You confirm the purchase on the TV. This panel never pays for anything.</p>`
             : html`<p class="meta">This one is not on ${this._mineText()}, and ${STORE_NAME} does not list it to rent or buy.</p>`}
           <div class="dt-foot">
-            <div class="row">
-              <span><b>I own this on ${STORE_NAME}</b><small>${p.own ? 'Shown as Owned. Watch opens your copy.' : 'Mark it, and it shows as Owned with no price'}</small></span>
-              <button class="switch" role="switch" style="--on:var(--screen)" aria-label=${`I own this on ${STORE_NAME}`} aria-checked=${!!p.own} @click=${() => this._saveWatch({ owned: toggleOwned(W.owned, m) })}></button>
-            </div>
             ${sc && (first || p.rent || p.buy)
               ? html`<div class="row">
                   <span><b>Start ${sc.name} too</b><small>${this._sceneOn(sc) ? `${sc.name} is already on` : 'Projector, sound and lights set themselves'}</small></span>
@@ -435,6 +510,10 @@ class TheaterWatchCard extends TcBase {
         </div>
       </div>
     </div>`;
+  }
+  async _toggleOwned(m, was) {
+    this._haptic();
+    if (await this._saveWatch({ owned: toggleOwned(this._stg.watch.owned, m) })) this._say(was ? 'No longer marked as owned' : `Marked as owned on ${STORE_NAME}`);
   }
   _mineText() {
     const names = this._stg.watch.services.filter((s) => SERVICES[s]).map((s) => SERVICES[s].name);
@@ -554,7 +633,8 @@ class TheaterWatchCard extends TcBase {
     </div>`;
   }
   _movieOf(run) {
-    return (this._movies || []).find((m) => m.id === run.id) || { id: run.id, title: run.title, poster: run.poster, opts: [run.opt, ...(run.tv ? [{ service: 'apple', type: 'buy', link: run.tv }] : [])] };
+    const F = this._found || { top: [], about: [] };
+    return [...(this._movies || []), ...F.top, ...F.about].find((m) => m.id === run.id) || { id: run.id, title: run.title, poster: run.poster, opts: [run.opt, ...(run.tv ? [{ service: 'apple', type: 'buy', link: run.tv }] : [])] };
   }
 }
 

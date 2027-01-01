@@ -74,6 +74,8 @@ How it picks: if a movie is included with a service you have, Watch opens it the
 
 Apps differ in how they take a link, and they change. Some start the movie, some stop on its page, some only open. Under Settings, Watch, each service has a **Try it** button and a choice of link style, so you can find the one that works on your Apple TV. When an app lands on the wrong screen, the remote offers to press Play, open the movie in the Apple TV app instead, or type the title into the app's search.
 
+Search answers as you type. Movies the panel has already loaded show at once, and the catalog's own answer follows about a quarter of a second after the last key. Titles are matched loosely, so "godfahter" still finds The Godfather, and among movies with the same name the best liked comes first. Words that describe a movie work too: a kind ("scary", "funny"), a decade or year ("80s", "2019"), and words from the story ("heist", "space station"). Those results come under their own heading. Searching by actor is not possible with this catalog.
+
 Netflix is off until you switch it on under Settings, Watch. Netflix stopped opening a movie from a link in 2025 and stays out of the Apple TV app, so Watch opens the Netflix app instead, and the remote can type the title into its search once you have moved to the search box.
 
 The wall keeps what it loaded for half a day, so ordinary browsing uses few of the key's lookups. Prices and availability are for the United States.

@@ -322,7 +322,7 @@
     DEMO_LINKS[id] = title;
     DEMO_LINKS[String(81000000 + i)] = title;
     const poster = demoPoster(title, (i * 47) % 360);
-    return { id: String(1000 + i), imdbId: `tt${7000000 + i}`, title, releaseYear: year, runtime: minutes, rating: 60 + ((i * 7) % 35), overview: `A made-up movie for this preview. ${title} is not real, and neither is what it costs or where it plays. On the real panel this line is the story in a few sentences.`, genres: genres.split(' ').map((g) => ({ id: g, name: g === 'scifi' ? 'Sci-fi' : g[0].toUpperCase() + g.slice(1) })), imageSet: { verticalPoster: { w240: poster, w360: poster, w480: poster, w600: poster, w720: poster } }, streamingOptions: { us: opts } };
+    return { id: String(1000 + i), imdbId: `tt${7000000 + i}`, title, releaseYear: year, runtime: minutes, rating: 60 + ((i * 7) % 35), overview: `A made-up movie for this preview${genres.includes('crime') ? ', about a heist that goes wrong' : genres.includes('scifi') ? ', set on a space station' : genres.includes('family') ? ', with a talking dog' : ''}. ${title} is not real, and neither is what it costs or where it plays. On the real panel this line is the story in a few sentences.`, genres: genres.split(' ').map((g) => ({ id: g, name: g === 'scifi' ? 'Sci-fi' : g[0].toUpperCase() + g.slice(1) })), imageSet: { verticalPoster: { w240: poster, w360: poster, w480: poster, w600: poster, w720: poster } }, streamingOptions: { us: opts } };
   });
   const realFetch = window.fetch ? window.fetch.bind(window) : null;
   window.fetch = (url, init) => {
@@ -335,11 +335,15 @@
     if (window.__mock.catalogDown) return Promise.reject(new TypeError('Failed to fetch'));
     if (!key || /^bad/.test(key)) return answer(401, { message: 'Invalid API key' });
     if (window.__mock.catalogLimit) return answer(429, { message: 'Too many requests' });
-    if (m[1] === '/shows/search/title') return answer(200, DEMO_SHOWS.filter((x) => x.title.toLowerCase().includes(String(q.title || '').toLowerCase())).slice(0, 20));
+    /* Like the real catalog: it finds titles from the beginnings of their words, and a misspelling finds nothing. */
+    const toks = (v) => String(v || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+    if (m[1] === '/shows/search/title') { const want = toks(q.title); return answer(200, want.length ? DEMO_SHOWS.filter((x) => { const have = toks(x.title); return want.every((w) => have.some((h) => h.startsWith(w))); }).slice(0, 20) : []); }
     if (m[1] === '/shows/search/filters') {
       const cats = String(q.catalogs || '').split(',').filter(Boolean).map((c) => c.split('.'));
       let list = DEMO_SHOWS.filter((x) => x.streamingOptions.us.some((o) => cats.some(([sid, type]) => o.service.id === sid && (!type || o.type === type))));
-      if (q.genres) list = list.filter((x) => x.genres.some((g) => q.genres.split(',').includes(g.id)));
+      if (q.genres) list = list.filter((x) => q.genres.split(',')[q.genres_relation === 'and' ? 'every' : 'some']((g) => x.genres.some((h) => h.id === g)));
+      if (q.keyword) list = list.filter((x) => `${x.title} ${x.overview}`.toLowerCase().includes(String(q.keyword).toLowerCase()));
+      if (q.year_max) list = list.filter((x) => x.releaseYear <= Number(q.year_max));
       if (q.year_min) list = list.filter((x) => x.releaseYear >= Number(q.year_min));
       const from = Number(q.cursor) || 0;
       return answer(200, { shows: list.slice(from, from + 20), hasMore: list.length > from + 20, nextCursor: list.length > from + 20 ? String(from + 20) : undefined });

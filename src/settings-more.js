@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.23', 'Watch: a quicker, more forgiving search. Movies the panel has already loaded show as you type, and the catalog answers a moment later. A misspelled title still finds the movie, the best-known match comes first, and you can describe what you want instead of naming it: "scary 80s", "funny christmas", "heist". Also: marking a movie you own is now a small icon at the top of the movie page.'],
   ['1.22', 'Watch: Netflix joins the wall. Switch it on under Settings, Watch. Netflix does not open a movie from a link any more, so Watch opens the Netflix app and the remote types the title into its search for you. Also new: mark movies you own on Apple TV, one at a time on the movie or as a pasted list in Settings. They show as Owned with no price, and Watch opens your copy.'],
   ['1.21.2', 'Watch: the key box in Settings cut a catalog key off at 40 characters, so a longer key was turned down. It takes the whole key now, and when a key is turned down the Watch tab offers a box to paste it again.'],
   ['1.21.1', 'Watch: a catalog key pasted with a stray space, line break, quote or hidden character now works, where before the wall said the catalog could not be reached. When a lookup does fail, the message says why.'],

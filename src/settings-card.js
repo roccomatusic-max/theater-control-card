@@ -12,7 +12,7 @@ import { installWatch } from './settings-watch.js';
 import { canPower, HELPER_DOMAINS } from './devices.js';
 import { movieOf, renderMovie, movieCss, SAMPLE_ART } from './movie.js';
 
-const VERSION = '1.22';
+const VERSION = '1.23';
 const NAV = [
   ['devices', 'Devices'],
   ['theater', 'Theater'],

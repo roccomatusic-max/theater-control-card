@@ -251,6 +251,33 @@ export const watchCss = css`
     color: var(--ink-3);
     box-shadow: inset 0 0 0 1px var(--rule);
   }
+  .wall .grp {
+    grid-column: 1 / -1;
+    margin: 10px 0 -4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+    color: var(--ink-2);
+    font-size: 15.5px;
+    font-weight: 550;
+  }
+  .wall .grp:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .finder .clr {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    margin-right: -8px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--ink-2);
+  }
+  .finder .clr:active {
+    background: var(--key-2);
+  }
   .wall .more {
     grid-column: 1 / -1;
     justify-self: center;
@@ -352,6 +379,25 @@ export const watchCss = css`
   }
   .dt-top {
     flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .own-btn {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--ink-2);
+    transition: transform 0.12s, background-color 0.16s;
+  }
+  .own-btn:active {
+    transform: scale(0.92);
+    background: var(--key);
+  }
+  .own-btn[aria-pressed='true'] {
+    color: var(--screen);
   }
   .backb {
     display: inline-flex;
@@ -843,10 +889,18 @@ export const watchCss = css`
     }
     .bar1 .seg {
       width: 100%;
+      display: flex;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .bar1 .seg::-webkit-scrollbar {
+      display: none;
     }
     .bar1 .seg button {
-      padding: 0 6px;
+      flex: 1 0 auto;
+      padding: 0 11px;
       font-size: 13px;
+      white-space: nowrap;
     }
     .rm {
       display: flex;

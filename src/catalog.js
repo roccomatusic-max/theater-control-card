@@ -287,6 +287,45 @@ export class Catalog {
     return { movies: (r.shows || []).map((s) => toMovie(s, this.country)), next: r.hasMore && r.nextCursor ? r.nextCursor : '' };
   }
 
+  /* Movies matching a kind, a span of years and words from the story, best known first. */
+  async about({ services, genres = [], keyword = '', from = 0, to = 0 } = {}) {
+    const q = { country: this.country, show_type: 'movie', series_granularity: 'show', catalogs: this.catalogs({ services }).join(','), order_by: 'popularity_alltime', order_direction: 'desc' };
+    if (!q.catalogs) return { movies: [], next: '' };
+    if (genres.length) {
+      q.genres = genres.join(',');
+      q.genres_relation = 'and';
+    }
+    if (keyword) q.keyword = keyword;
+    if (from) q.year_min = from;
+    if (to) q.year_max = to;
+    const r = await this._get('/shows/search/filters', q);
+    return { movies: (r.shows || []).map((s) => toMovie(s, this.country)), next: '' };
+  }
+
+  /* Every movie this device has already loaded, for answers that show before the catalog replies. */
+  known() {
+    if (!this._warm && this._store) {
+      this._warm = true;
+      try {
+        for (let i = 0; i < this._store.length; i++) {
+          const k = this._store.key(i);
+          if (k && k.startsWith(STORE) && !this._mem.has(k.slice(STORE.length))) {
+            const e = JSON.parse(this._store.getItem(k));
+            if (e && e.v) this._mem.set(k.slice(STORE.length), e);
+          }
+        }
+      } catch (_) {}
+    }
+    const seen = new Map();
+    this._mem.forEach((e) => {
+      const list = Array.isArray(e.v) ? e.v : (e.v && e.v.shows) || [];
+      list.forEach((s) => {
+        if (s && s.id != null && !seen.has(String(s.id))) seen.set(String(s.id), toMovie(s, this.country));
+      });
+    });
+    return [...seen.values()];
+  }
+
   async search(title) {
     const r = await this._get('/shows/search/title', { title, country: this.country, show_type: 'movie', series_granularity: 'show' });
     return { movies: (Array.isArray(r) ? r : r.shows || []).map((s) => toMovie(s, this.country)), next: '' };
@@ -395,4 +434,161 @@ function slimShow(s, country) {
   const opts = ((s.streamingOptions || {})[country] || []).map((o) => ({ service: { id: o.service && o.service.id }, type: o.type, link: o.link, videoLink: o.videoLink, quality: o.quality, price: o.price, expiresOn: o.expiresOn }));
   const p = (s.imageSet && s.imageSet.verticalPoster) || {};
   return { id: s.id, imdbId: s.imdbId, title: s.title, releaseYear: s.releaseYear, runtime: s.runtime, rating: s.rating, overview: String(s.overview || '').slice(0, 420), genres: (s.genres || []).slice(0, 3), imageSet: { verticalPoster: { w360: p.w360, w600: p.w600 || p.w480 } }, streamingOptions: { [country]: opts } };
+}
+
+/* ---------- search that copes with how people really type ---------- */
+/* How far apart two words are: each wrong, missing, extra or swapped letter counts one. */
+function distance(a, b) {
+  a = a.slice(0, 40);
+  b = b.slice(0, 40);
+  if (a === b) return 0;
+  if (!a.length || !b.length) return a.length + b.length;
+  let prev2 = null;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost);
+      if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      row.push(v);
+    }
+    prev2 = prev;
+    prev = row;
+  }
+  return prev[b.length];
+}
+const alike = (a, b) => 1 - distance(a, b) / Math.max(a.length, b.length);
+
+/* How well a title answers what was typed, from 0 to 1. Whole titles, beginnings, "spiderman" for "Spider-Man"
+   and a letter or two wrong all count, in that order. */
+export function matchScore(query, title) {
+  const q = titleKey(query);
+  const t = titleKey(title);
+  if (!q || !t) return 0;
+  if (q === t) return 1;
+  const qs = q.replace(/ /g, '');
+  const ts = t.replace(/ /g, '');
+  if (qs === ts) return 0.98;
+  if (t.startsWith(q)) return 0.95;
+  if (` ${t}`.includes(` ${q}`)) return 0.9;
+  if (ts.startsWith(qs) && qs.length >= 3) return 0.88;
+  const qw = q.split(' ');
+  const left = t.split(' ');
+  const words = left.length;
+  let sum = 0;
+  let weak = false;
+  qw.forEach((a, i) => {
+    let best = 0;
+    let at = -1;
+    left.forEach((b, j) => {
+      let s = alike(a, b);
+      if (a.length >= 2 && b.startsWith(a)) s = Math.max(s, 0.96);
+      /* The last word may still be half typed. */
+      else if (i === qw.length - 1 && a.length >= 3 && b.length > a.length) s = Math.max(s, alike(a, b.slice(0, a.length)) * 0.9);
+      if (s > best) {
+        best = s;
+        at = j;
+      }
+    });
+    if (at >= 0) left.splice(at, 1);
+    if (best < 0.55) weak = true;
+    sum += best;
+  });
+  let score = (sum / qw.length) * (0.8 + 0.2 * Math.min(1, qw.length / words));
+  if (weak) score *= 0.5;
+  if (qs.length >= 4) score = Math.max(score, alike(qs, ts) * 0.97, ts.length > qs.length ? alike(qs, ts.slice(0, qs.length)) * 0.86 : 0);
+  return Math.min(0.94, score);
+}
+
+/* The best answers first: the closest title, then the better-liked movie, then what you can watch without paying.
+   Many movies share a title, and the one people mean is nearly always the best liked. */
+export function rankTitles(query, movies, watch, floor = 0.5) {
+  const seen = new Set();
+  const out = [];
+  (movies || []).forEach((m) => {
+    if (!m || seen.has(m.id)) return;
+    seen.add(m.id);
+    const score = matchScore(query, m.title);
+    if (score < floor) return;
+    const p = plan(m, watch);
+    const reach = p.own || p.pick ? 2 : p.rent || p.buy ? 1 : 0;
+    out.push({ m, score, order: score * 1000 + (m.rating || 0) * 1.2 + reach * 10 + (m.poster ? 6 : 0) });
+  });
+  return out.sort((a, b) => b.order - a.order);
+}
+
+/* How close a title has to be before it is shown. When the words plainly describe a kind of movie ("scary 80s"),
+   only a near-exact title counts, so loose look-alikes do not sit above the movies that were asked for. */
+export const titleFloor = (intent) => (intent && !intent.plain ? 0.85 : 0.5);
+/* Whether a thin title search is worth asking again with shorter words: not when the words describe a kind of movie. */
+export const worthRetry = (intent) => !(intent && !intent.plain);
+
+/* When a search comes back thin, the same words cut short. The start of a word is usually typed right,
+   and the catalog finds titles from their beginnings. */
+export function shorten(query) {
+  const words = titleKey(query).split(' ').filter(Boolean);
+  if (!words.length) return [];
+  const cut = (w) => (w.length >= 5 ? w.slice(0, Math.max(4, Math.ceil(w.length * 0.55))) : w);
+  const longest = [...words].sort((a, b) => b.length - a.length)[0];
+  /* The last try is three letters, for a slip near the start of the word. */
+  const out = [words.map(cut).join(' '), cut(longest), longest.length >= 6 ? longest.slice(0, 3) : '', words.length > 1 ? cut(words[0]) : ''];
+  const same = titleKey(query);
+  return [...new Set(out)].filter((v) => v && v.length >= 3 && v !== same).slice(0, 3);
+}
+
+const KINDS = [
+  ['comedy', 'Comedy', /^(funny|comedy|comedies|comedic|hilarious|laugh|laughs|silly)$/],
+  ['horror', 'Horror', /^(scary|horror|spooky|creepy|frightening|slasher)$/],
+  ['family', 'Family', /^(family|kids|kid|children|childrens|child)$/],
+  ['animation', 'Animation', /^(animated|animation|cartoon|cartoons|anime|pixar)$/],
+  ['romance', 'Romance', /^(romance|romantic|romcom|love)$/],
+  ['action', 'Action', /^(action|fights|fighting|explosions)$/],
+  ['thriller', 'Thriller', /^(thriller|thrillers|suspense|suspenseful|tense)$/],
+  ['scifi', 'Sci-fi', /^(scifi|sci|futuristic)$/],
+  ['documentary', 'Documentary', /^(documentary|documentaries|doc|docs)$/],
+  ['western', 'Western', /^(western|westerns|cowboy|cowboys)$/],
+  ['war', 'War', /^(war|wartime)$/],
+  ['crime', 'Crime', /^(crime|mob|mafia|gangster|gangsters)$/],
+  ['fantasy', 'Fantasy', /^(fantasy|magical)$/],
+  ['mystery', 'Mystery', /^(mystery|whodunit|whodunnit|detective)$/],
+  ['music', 'Music', /^(musical|musicals|concert)$/],
+  ['history', 'History', /^(history|historical)$/],
+  ['drama', 'Drama', /^(drama|dramas|dramatic|emotional|sad)$/],
+  ['adventure', 'Adventure', /^(adventure|adventures)$/],
+];
+const FILLER = /^(a|an|the|movie|movies|film|films|flick|flicks|about|with|that|where|one|ones|some|something|anything|like|for|and|or|of|in|on|to|from|is|are|it|its|has|have|good|great|best|really|very|show|me|find|watch|want|we|i|us|need|kind|type|sort|old|older)$/;
+
+/* What someone may mean when they do not know the title: a kind of movie, a decade, and words from the story. */
+export function readIntent(query, now = Date.now()) {
+  const raw = String(query || '').toLowerCase().replace(/sci[\s-]?fi|science fiction/g, 'scifi').replace(/rom[\s-]?com/g, 'romcom');
+  const year = new Date(now).getFullYear();
+  const kinds = [];
+  const keep = [];
+  let from = 0;
+  let to = 0;
+  raw.split(/[^a-z0-9']+/).filter(Boolean).forEach((w) => {
+    const decade = w.match(/^(?:(19|20)(\d)0|(\d)0)'?s$/);
+    const kind = KINDS.find(([, , re]) => re.test(w));
+    if (decade) {
+      const start = decade[1] ? Number(`${decade[1]}${decade[2]}0`) : Number(decade[3]) * 10 + (Number(decade[3]) <= 2 ? 2000 : 1900);
+      from = start;
+      to = start + 9;
+    } else if (/^(19[3-9]\d|20[0-4]\d)$/.test(w) && Number(w) <= year + 1) {
+      from = Number(w);
+      to = Number(w);
+    } else if (/^(new|newest|recent|latest)$/.test(w)) {
+      from = year - 1;
+      to = 0;
+    } else if (/^(classic|classics)$/.test(w)) {
+      to = 1985;
+    } else if (kind) {
+      if (!kinds.includes(kind)) kinds.push(kind);
+    } else if (!FILLER.test(w)) keep.push(w);
+  });
+  const keyword = keep.join(' ').replace(/'/g, '').trim();
+  if (!kinds.length && !from && !to && keyword.length < 3) return null;
+  const when = from && to && from === to ? `from ${from}` : from && to ? `from the ${from}s` : from ? 'new' : to ? 'classics' : '';
+  const label = [kinds.map((k) => k[1]).join(' and '), when, keyword ? `about "${keyword}"` : ''].filter(Boolean).join(', ');
+  return { genres: kinds.map((k) => k[0]), keyword, from, to, label: label[0].toUpperCase() + label.slice(1), plain: !kinds.length && !from && !to };
 }
