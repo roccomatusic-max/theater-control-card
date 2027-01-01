@@ -5,6 +5,7 @@ Control screens for a home theater in Home Assistant. One card file gives you fi
 - **Theater**: now playing, scenes, volume, lights and power.
   - **Screen glow** (optional): light strips behind the screen get their own brightness bar, effects, a color target and a level in every scene. They go dark on play, come back on pause and fade up at the end. Choose the strips under **Settings**, **Lighting**, **Groups**, **Screen glow**. With **Match the movie** on, the glow takes the two main colors of the artwork, left and right, and the **Colors** button on the Lighting tab sets your own pair for a movie.
   - **Movie mode** (optional): a stripped-down playback screen with only the cover art, play/pause and power. Turn it on under **Settings**, **Movie mode**.
+- **Watch**: one wall of movies from Apple TV+, Disney+, Hulu and Peacock. Each poster says which of your services includes it, or what it costs to rent on Apple TV. Tap Watch and it opens on the Apple TV, and the screen becomes the remote.
 - **Lighting**: room plan, looks, levels and color for the theater lights. Tap a light on the plan, or drag across several, to set them together.
 - **Basement**: audio rooms, TVs and music.
 - **Settings**: devices, scenes, lights, rooms, phones, shortcuts and health. Nothing is typed into a file.
@@ -61,6 +62,20 @@ Under **Settings**, **Phones**, choose which phones get notifications (playback 
 
 Messaging between phones and the theater was removed in 1.19. An older dashboard's Message tab now shows a button that removes it.
 
+## The Watch tab
+
+The Watch tab is a wall of movies and a remote for the Apple TV. It needs three things.
+
+1. **The tab.** New installs get it from `dashboard.yaml`. On a dashboard you already have, open Settings, Watch and tap **Add the tab**.
+2. **A catalog key.** Posters, which service has each movie, and Apple's rent and buy prices come from the Streaming Availability API by Movie of the Night. Make a free account at developers.movieofthenight.com, copy the key, and paste it on the Watch tab or under Settings, Watch. The key is kept with your settings in Home Assistant and is sent only to that service. A key from RapidAPI works too.
+3. **The Apple TV integration** in Home Assistant, with the Apple TV and its remote chosen under Settings, Devices.
+
+How it picks: if a movie is included with a service you have, Watch opens it there. If several have it, the order under Settings, Watch decides. Renting and buying sit behind their own buttons and are never picked for you. Those buttons only open the movie in the Apple TV app; you confirm the purchase on the TV. The panel cannot pay for anything.
+
+Apps differ in how they take a link, and they change. Some start the movie, some stop on its page, some only open. Under Settings, Watch, each service has a **Try it** button and a choice of link style, so you can find the one that works on your Apple TV. When an app lands on the wrong screen, the remote offers to press Play, open the movie in the Apple TV app instead, or type the title into the app's search.
+
+The wall keeps what it loaded for half a day, so ordinary browsing uses few of the key's free lookups. Prices and availability are for the United States.
+
 ## Shortcuts
 
 Settings, Shortcuts covers Siri phrases, phone widgets, a now-playing notification with buttons, a prompt when someone leaves with the projector on, NFC tap tags and a wireless wall button. Each has a "Show me how" where a step happens on the phone.
@@ -83,6 +98,9 @@ Open `preview/index.html` in a browser to try changes against demo devices.
 | `src/lighting-card.js` | Lighting tab |
 | `src/basement-card.js` | Basement tab |
 | `src/settings-card.js`, `src/settings-more.js` | Settings tab |
+| `src/watch-card.js`, `src/watch-css.js` | Watch tab: the movie wall, one movie, and the remote |
+| `src/catalog.js` | The movie catalog: lookups, the pick of an included service, prices and links |
+| `src/settings-watch.js` | Watch page in Settings |
 | `src/message-card.js` | Leftover page for the removed Message tab |
 | `src/more-card.js`, `src/tiles.js`, `src/devices.js` | Your own tabs and the tiles for added devices |
 | `src/settings-devices.js` | Players, added devices and tabs in Settings |

@@ -4,6 +4,7 @@ import { DO_OPTIONS, personPhone, isAdmin, PARTS_VERSION, SHOW } from './parts.j
 import { syncWatch, hours } from './watch.js';
 
 export const CHANGELOG = [
+  ['1.21', 'A Watch tab: one wall of movies from Apple TV+, Disney+, Hulu and Peacock, with a tag on each poster for the service that includes it, or the price to rent it on Apple TV. Watch opens the movie on the Apple TV in a service you already pay for, and the iPad becomes the remote. Nothing is ever rented or bought from the panel. Set it up under Settings, Watch.'],
   ['1.20', 'A clearer look on every tab. Theater: the running scene says On now, a starting scene shows each step as it finishes, the poster is bigger with the controls beside it, and the small room plan is crisp. Lighting: Looks, Levels and Color are three sections, you can tap or drag across lights on the plan and set them together, and phones get the plan as a slim strip. Basement: bigger music artwork, and rooms that are off fold to one line. Small text is larger and brighter throughout.'],
   ['1.19', 'Messaging is gone: the Message tab, notes on the theater screens and Message the house. The phone list and the doorbell note stay, under Settings, Phones.'],
   ['1.18', 'Match the movie gives the screen glow the two main colors of the artwork, left and right, and a Colors button lets you set your own pair for any movie.'],
@@ -37,8 +38,9 @@ const LABELS = {
   'shortcuts.nowPlaying': 'Controls in a notification', 'shortcuts.live': 'Live Activity', 'shortcuts.liveUrl': 'Live Activity link', 'shortcuts.leave': 'Ask before I leave it on', 'shortcuts.people': 'People to ask', 'shortcuts.tags': 'Tap tags', 'shortcuts.button': 'Wall button',
   'devices.mainName': 'Main player name', 'devices.mainSource': 'Main player input', 'devices.players': 'Players', 'devices.extra': 'Added devices', 'devices.tabs': 'Your tabs',
   'health.alert': 'Alert my phone', 'health.wait': 'Wait before alerting',
+  'watch.key': 'Movie catalog key', 'watch.services': 'Your services', 'watch.prices': 'Apple TV prices', 'watch.scene': 'Start a scene with Watch', 'watch.sceneId': 'Scene started with Watch', 'watch.links': 'How apps are handed a movie',
 };
-const SEC_NAME = { movie: 'Movie mode', devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Phones', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health' };
+const SEC_NAME = { movie: 'Movie mode', devices: 'Devices', entities: 'Devices', theater: 'Theater', scenes: 'Scenes', lighting: 'Lighting', basement: 'Basement', messages: 'Phones', shortcuts: 'Shortcuts', display: 'Display', system: 'System', lock: 'System', health: 'Health', watch: 'Watch' };
 const SEC_PAGE = { entities: 'devices', lock: 'system' };
 /* Things search can find that are not named after something you made yourself. */
 const INDEX = [
@@ -54,6 +56,7 @@ const INDEX = [
   ['Movie mode', 'Cover art, play/pause and power only', 'movie'], ['Movie mode background', 'Black, soft color, blurred art', 'movie'], ['Movie mode power button', 'Tap or hold, and which scene it runs', 'movie'],
   ['Fade to dim red during a movie', 'Dark-room mode', 'display'], ['Title on the home screen', 'Name', 'display'], ['Clock', '12 or 24 hour', 'display'], ['Dim the screens after sunset', '', 'display'], ['Room plan style', 'Rings or dots', 'display'], ['Vibrate on tap', '', 'display'],
   ['Save all settings', 'Backup', 'system'], ['Restore', 'Bring a backup back', 'system'], ['Hold to open Settings', 'Guest lock', 'system'], ['Home Assistant parts', 'Set up, update, repair', 'system'], ['Reset', '', 'system'],
+  ['Movie catalog key', 'Needed for the movie wall on the Watch tab', 'watch'], ['Your services', 'Apple TV+, Disney+, Hulu, Peacock, and which to prefer', 'watch'], ['Apple TV prices', 'Rent and buy cost on a poster', 'watch'], ['Start a scene with Watch', 'Movie Night when you pick a movie', 'watch'], ['How each app is handed a movie', 'Links, when an app will not open the movie', 'watch'], ['Watch tab', 'Add it to the dashboard', 'watch'],
   ['Copy a support snapshot', 'Text to paste when something breaks', 'health'], ['Alert my phone', 'If a part stops answering', 'health'],
 ];
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -142,7 +145,9 @@ export function installMore(C) {
         if (same(a[key], b[key])) return;
         if (key === 'appArt') return;
         if (hasIds(a[key]) || hasIds(b[key])) return items(sec, key, a[key] || [], b[key] || []);
-        out.push({ t, sec, key, label: LABELS[`${sec}.${key}`] || key, text: simple(b[key]) && simple(a[key]) ? `${fmt(b[key])}, was ${fmt(a[key])}` : 'Edited', old: clone(a[key] ?? null) });
+        /* The catalog key is a secret of sorts, so the log never spells it out. */
+        const quiet = sec === 'watch' && key === 'key';
+        out.push({ t, sec, key, label: LABELS[`${sec}.${key}`] || key, text: !quiet && simple(b[key]) && simple(a[key]) ? `${fmt(b[key])}, was ${fmt(a[key])}` : 'Edited', old: clone(a[key] ?? null) });
       });
     });
     return out;

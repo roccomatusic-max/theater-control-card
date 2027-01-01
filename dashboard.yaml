@@ -8,6 +8,12 @@ views:
     type: panel
     cards:
       - type: custom:theater-control-card
+  - title: Watch
+    path: watch
+    icon: mdi:movie-open-play
+    type: panel
+    cards:
+      - type: custom:theater-watch-card
   - title: Lighting
     path: lighting
     icon: mdi:lightbulb-group
